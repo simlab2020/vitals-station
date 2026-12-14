@@ -33,8 +33,10 @@ seeing the numbers jump. Scenarios: stable, hypovolemic shock, early sepsis,
 respiratory distress, opioid oversedation, new A-fib with RVR, V-tach with a
 pulse, arrest, post-op recovery.
 
-**MAR** — a simulated shift clock starts at 08:00 and runs in real time, so the
-0800 medications are due when the sim opens and the 0900s come due during it.
+**MAR** — a shift clock runs the medication schedule. By default it is simulated and
+starts at 08:00, so the 0800 medications are due when the sim opens and the 0900s come
+due during it. The start time and date are settable from the Setup page, or the clock
+can simply follow real time.
 Eleven built-in patients across three rotations — med-surg, OB and peds — each with
 their own orders, scheduled and PRN. Peds patients carry a weight in the history and
 weight-based doses, so the student has to check the maths.
@@ -60,6 +62,21 @@ start from scratch.
 Custom patients live in the console's browser and travel to the stations inside the
 state message, so a bedside iPad needs no roster of its own. The editor has a backup
 box for carrying them to another device.
+
+**Setup** — the whole lab on one screen. Turn on the rooms you are using, put a patient
+in each bed, and choose whether that bed runs the vitals monitor, the medication chart,
+or both. Pick a starting scenario and set the shift clock — a start time,
+an optional date, or real time — then apply it to every room at once; each one begins
+with a clean record. Bulk switches set every room to vitals-only, chart-only or
+both in one tap.
+
+Modules can also be switched mid-session from the console, which takes effect without
+restarting the shift — useful when a scenario needs vitals added partway through.
+
+**Colours** — the colour of each vital and its trace, set once and pushed to every room
+the console is driving. Heart rate and the ECG share a colour, as do SpO2 and the pulse
+trace, and respiration and its trace. Blood pressure, temperature and the out-of-range
+alarm colour are set separately.
 
 **Rooms** — name the rooms the way the lab calls them (103, Bay 2, Sim A) and put the
 ones that run together in a group. Each room's link is derived from its name. The

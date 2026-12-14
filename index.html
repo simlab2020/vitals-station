@@ -93,9 +93,16 @@
   .banner button{margin-left:auto;color:var(--resp);font-weight:600;font-size:14px}
   .note{color:var(--dim);font-size:12.5px;line-height:1.55;margin-top:18px}
   a.back{color:var(--dim);font-size:14px;text-decoration:none}
-  @media (max-width:760px){ .mon{grid-template-columns:1fr;grid-template-rows:1fr auto}
-    .nums{flex-direction:row;overflow:auto} .vital{border-bottom:none;border-right:1px solid var(--line);min-width:112px}
-    .vval{font-size:30px} }
+  @media (max-width:760px){
+    .mon{grid-template-columns:1fr;grid-template-rows:1fr auto}
+    .nums{display:grid;grid-template-columns:repeat(3,1fr);overflow:hidden}
+    .vital{border-bottom:1px solid var(--line);border-right:1px solid var(--line);
+      min-width:0;padding:7px 9px}
+    .vital:last-child{border-bottom:1px solid var(--line)}
+    .vval{font-size:25px}
+    .sbar{flex-wrap:wrap}
+    .sname{display:none}
+  }
 
   /* ---------- station shell ---------- */
   .station{height:100%;display:flex;flex-direction:column}
@@ -112,9 +119,11 @@
   .pane.on{display:block}
   @media (min-width:1000px) and (orientation:landscape){
     .panes{grid-template-columns:1fr 400px}
-    .pane-mon{display:block!important;border-right:1px solid var(--line)}
+    .panes:not(.only-mar) .pane-mon{display:block!important;border-right:1px solid var(--line)}
     .tab-mon{display:none}
   }
+  .panes.only-mon, .panes.only-mar{grid-template-columns:1fr!important}
+  .panes.only-mar .pane-mon{display:none!important}
   /* ---------- MAR ---------- */
   .mar{height:100%;overflow:auto;padding:10px 10px 40px;background:#06080b}
   .pt{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin-bottom:10px}
@@ -180,6 +189,8 @@
   .tog .bx{width:20px;height:20px;border-radius:6px;border:2px solid #3a4756;flex:none;
     display:flex;align-items:center;justify-content:center;font-size:12px}
   .tog.on{color:#f7cf4a;border-color:#5c4410;background:#1a1407}
+  .tog.ok.on{color:#6ee7a0;border-color:#2b6b45;background:#12301f}
+  .tog.ok.on .bx{background:#6ee7a0;border-color:#6ee7a0;color:#12301f}
   .tog.on .bx{background:#f7cf4a;border-color:#f7cf4a;color:#1a1407}
   .prow{display:flex;gap:9px;align-items:center;background:var(--panel);border:1px solid var(--line);
     border-radius:12px;padding:11px 12px;margin-bottom:8px}
@@ -255,6 +266,41 @@ function roomGroups(){
 }
 var RHYTHMS = ["sinus","afib","vtach","vfib","asystole"];
 var RHYTHM_LABEL = {sinus:"Sinus", afib:"A-fib", vtach:"V-tach", vfib:"V-fib", asystole:"Asystole"};
+var DEFAULT_COLORS = {hr:"#2ee06a", spo2:"#22d3ee", rr:"#facc15",
+                      bp:"#e8edf2", temp:"#fb923c", alarm:"#ef4444"};
+var COLOR_FIELDS = [
+  ["hr",    "Heart rate and ECG trace"],
+  ["spo2",  "SpO2 and the pulse trace"],
+  ["rr",    "Respiration, number and trace"],
+  ["bp",    "Blood pressure"],
+  ["temp",  "Temperature"],
+  ["alarm", "Values outside their limits"]
+];
+function saneColors(c){
+  c = c || {}; var o = {};
+  for (var k in DEFAULT_COLORS){
+    if (!Object.prototype.hasOwnProperty.call(DEFAULT_COLORS, k)) continue;
+    var v = String(c[k] == null ? "" : c[k]);
+    o[k] = /^#[0-9a-fA-F]{6}$/.test(v) ? v : DEFAULT_COLORS[k];
+  }
+  return o;
+}
+function storedColors(){
+  try { return saneColors(JSON.parse(localStorage.getItem("vs-colors") || "{}")); }
+  catch(e){ return saneColors({}); }
+}
+function saveColors(c){
+  try { localStorage.setItem("vs-colors", JSON.stringify(saneColors(c))); return true; }
+  catch(e){ return false; }
+}
+/* Which modules a room is running. Both on unless told otherwise. */
+function saneMods(m){
+  m = m || {};
+  var mon = m.mon !== false, mar = m.mar !== false;
+  if (!mon && !mar) mon = true;
+  return {mon: mon, mar: mar};
+}
+
 var LIMITS = {hr:[0,250], sbp:[0,300], dbp:[0,200], spo2:[0,100], rr:[0,80], temp:[85,110]};
 var DEFAULTS = {hr:78, sbp:122, dbp:74, spo2:98, rr:16, temp:98.6, rhythm:"sinus", patient:"ruiz", t0:0};
 // alarm windows [low, high]
@@ -304,8 +350,26 @@ function saneScenario(x){
   };
 }
 
-/* Simulated shift clock starts at 08:00, same as the Power Apps eMAR. */
+/* The shift clock. By default it is simulated and starts at 08:00, as the Power Apps
+   eMAR does, but it can start at any date and time, or simply follow the real clock. */
 var SIM_START = 8*60;
+var MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function saneClock(c){
+  c = c || {};
+  var s0 = (typeof c.s0 === "number" && isFinite(c.s0))
+             ? Math.round(clamp(c.s0, 0, 1439)) : SIM_START;
+  return {rt: !!c.rt, s0: s0,
+          d0: /^\d{4}-\d{2}-\d{2}$/.test(c.d0) ? c.d0 : ""};
+}
+function storedClock(){
+  try { return saneClock(JSON.parse(localStorage.getItem("vs-clock") || "{}")); }
+  catch(e){ return saneClock({}); }
+}
+function saveClock(c){
+  try { localStorage.setItem("vs-clock", JSON.stringify(saneClock(c))); return true; }
+  catch(e){ return false; }
+}
+function fmtDate(d){ return MONTHS[d.getMonth()] + " " + d.getDate(); }
 var HOLD_REASONS = ["Patient refused","Held per parameter","NPO","Not available"];
 
 var ROUTES = ["PO","IV push","IV piggyback","IV infusion","Subcut","IM","Nebulizer","Topical","Sublingual"];
@@ -509,6 +573,10 @@ function sane(st){ // never trust what arrives over the wire
   o.patient = sanePatient(st.patient);
   o.t0 = (typeof st.t0 === "number" && isFinite(st.t0) && st.t0 > 0) ? st.t0 : 0;
   o.rn = clampStr(st.rn, 24);
+  o.mods = saneMods(st.mods);
+  o.col = saneColors(st.col);
+  var ck = saneClock({rt: st.rt, s0: st.s0, d0: st.d0});
+  o.rt = ck.rt; o.s0 = ck.s0; o.d0 = ck.d0;
   return o;
 }
 function mapOf(s){ return s.sbp? Math.round((s.sbp + 2*s.dbp)/3) : 0; }
@@ -645,6 +713,11 @@ function renderLaunch(app){
     w.appendChild(tiles(rooms));
   }
   w.appendChild(el("h2","","Instructor"));
+  var su = document.createElement("a");
+  su.className = "bigbtn"; su.href = "#setup";
+  su.appendChild(el("div","","Set up the lab"));
+  su.appendChild(el("small","","Choose the rooms in play, who is in each bed, and whether that bed runs vitals, the chart, or both."));
+  w.appendChild(su);
   var c = document.createElement("a");
   c.className = "bigbtn"; c.href = "#control";
   c.appendChild(el("div","","Control console"));
@@ -661,6 +734,8 @@ function renderLaunch(app){
 function renderMonitor(app, roomId){
   app.innerHTML = "";
   var state = sane(DEFAULTS);
+  state.col = storedColors();
+  (function(){ var ck = storedClock(); state.rt = ck.rt; state.s0 = ck.s0; state.d0 = ck.d0; })();
   var sound = false, audio = null;
 
   var wrap = el("div","mon");
@@ -726,13 +801,29 @@ function renderMonitor(app, roomId){
   var narrowView = "mon", rightPane = "mar";
   function isWide(){ return window.matchMedia("(min-width:1000px) and (orientation:landscape)").matches; }
   function applyTabs(){
-    var wide = isWide();
-    paneMon.classList.toggle("on", wide || narrowView === "mon");
-    paneMar.classList.toggle("on", wide ? rightPane === "mar" : narrowView === "mar");
-    paneLog.classList.toggle("on", wide ? rightPane === "log" : narrowView === "log");
+    var m = state.mods, wide = isWide();
+    panes.classList.toggle("only-mon", m.mon && !m.mar);
+    panes.classList.toggle("only-mar", !m.mon && m.mar);
+    tabMon.style.display = (m.mon && m.mar) ? "" : "none";
+    tabMar.style.display = m.mar ? "" : "none";
+    tabLog.style.display = m.mar ? "" : "none";
+
+    if (!m.mar){                       // vitals only
+      paneMon.classList.add("on");
+      paneMar.classList.remove("on"); paneLog.classList.remove("on");
+    } else if (!m.mon){                // chart only
+      paneMon.classList.remove("on");
+      if (narrowView === "mon") narrowView = "mar";
+      paneMar.classList.toggle("on", rightPane === "mar");
+      paneLog.classList.toggle("on", rightPane === "log");
+    } else {
+      paneMon.classList.toggle("on", wide || narrowView === "mon");
+      paneMar.classList.toggle("on", wide ? rightPane === "mar" : narrowView === "mar");
+      paneLog.classList.toggle("on", wide ? rightPane === "log" : narrowView === "log");
+    }
     tabMon.classList.toggle("on", narrowView === "mon");
-    tabMar.classList.toggle("on", wide ? rightPane === "mar" : narrowView === "mar");
-    tabLog.classList.toggle("on", wide ? rightPane === "log" : narrowView === "log");
+    tabMar.classList.toggle("on", (wide && m.mon) ? rightPane === "mar" : narrowView === "mar");
+    tabLog.classList.toggle("on", (wide && m.mon) ? rightPane === "log" : narrowView === "log");
     size();
   }
   tabMon.onclick = function(){ narrowView = "mon"; applyTabs(); };
@@ -761,7 +852,8 @@ function renderMonitor(app, roomId){
       pc.appendChild(b);
     });
     box.appendChild(pc);
-    var rs = el("button","bigbtn","Restart shift at 08:00");
+    var rs = el("button","bigbtn", state.rt ? "Clear this shift's record"
+                                             : ("Restart shift at " + hhmm(state.s0)));
     rs.style.marginTop = "6px";
     rs.onclick = function(){ setPatient(state.patient, true); };
     box.appendChild(rs);
@@ -789,10 +881,11 @@ function renderMonitor(app, roomId){
     var moved = (ns.patient.id !== state.patient.id) || (ns.t0 && ns.t0 !== state.t0);
     if (!ns.t0) ns.t0 = state.t0;
     state = ns; paint();
+    applyTabs();
     if (moved){
       try { localStorage.setItem("vs-t0-" + roomId, String(state.t0)); } catch(e){}
       log = loadLog(); drawMAR(); drawLog();
-    } else { clockEl.textContent = hhmm(simNow()); }
+    } else { clockEl.textContent = clockLabel(); }
   });
   document.addEventListener("sync-live", function(){
     dot.classList.add("live"); linkTxt.textContent = "console linked";
@@ -803,7 +896,14 @@ function renderMonitor(app, roomId){
     var n = document.getElementById("v-"+id);
     if (n) n.classList.toggle("alarming", !!on);
   }
+  function applyColors(){
+    var r = document.documentElement.style, c = state.col;
+    r.setProperty("--ecg", c.hr);     r.setProperty("--pleth", c.spo2);
+    r.setProperty("--resp", c.rr);    r.setProperty("--bp", c.bp);
+    r.setProperty("--temp", c.temp);  r.setProperty("--alarm", c.alarm);
+  }
   function paint(){
+    applyColors();
     var dead = (state.rhythm === "asystole" || state.rhythm === "vfib");
     document.getElementById("n-hr").textContent   = dead ? (state.rhythm==="vfib" ? "--" : "0") : state.hr;
     document.getElementById("n-spo2").textContent = (dead || !state.spo2) ? "--" : state.spo2;
@@ -827,7 +927,30 @@ function renderMonitor(app, roomId){
     state.t0 = kept > 0 ? kept : Date.now();
     try { localStorage.setItem("vs-t0-" + roomId, String(state.t0)); } catch(e){}
   }
-  function simNow(){ return SIM_START + Math.floor((Date.now() - state.t0) / 60000); }
+  function simNow(){
+    if (state.rt){ var n = new Date(); return n.getHours()*60 + n.getMinutes(); }
+    return state.s0 + Math.floor((Date.now() - state.t0) / 60000);
+  }
+  /* What the top bar shows: the time, plus a date when there is one to show. */
+  function clockLabel(){
+    if (state.rt){
+      var n = new Date();
+      return hhmm(n.getHours()*60 + n.getMinutes()) + "  " + fmtDate(n);
+    }
+    var mins = state.s0 + Math.floor((Date.now() - state.t0) / 60000);
+    var txt = hhmm(mins);
+    if (state.d0){
+      var base = new Date(state.d0 + "T00:00:00");
+      if (!isNaN(base.getTime())) txt += "  " + fmtDate(new Date(base.getTime() + mins*60000));
+    }
+    return txt;
+  }
+  /* A dose scheduled after midnight on a late shift belongs to the next day. */
+  function dueMin(m){
+    var d = atMin(m.at);
+    if (!state.rt && d < state.s0 - 720) d += 1440;
+    return d;
+  }
   function logKey(){ return "vs-log-" + roomId + "-" + state.patient.id + "-" + state.t0; }
   function loadLog(){
     try { var r = JSON.parse(localStorage.getItem(logKey()) || "[]"); return Array.isArray(r) ? r : []; }
@@ -854,18 +977,19 @@ function renderMonitor(app, roomId){
     var rec = recordFor(m.id);
     if (rec) return rec.action === "held" ? {k:"held", t:"Held"} : {k:"done", t:"Given " + rec.at};
     if (m.prn) return {k:"up", t:"PRN"};
-    var d = atMin(m.at), now = simNow();
+    var d = dueMin(m), now = simNow();
     if (now < d - 30) return {k:"up", t:hhmm(d)};
     if (now > d + 30) return {k:"late", t:"Overdue " + hhmm(d)};
     return {k:"due", t:"Due now"};
   }
 
   function drawMAR(){
+    var keepScroll = (function(){ var c = paneMar.firstChild; return c ? c.scrollTop : 0; })();
     var pt = state.patient;
     var rm = roomById(roomId);
     lbl.textContent = state.rn || (rm ? rm.name : roomId);
     nameEl.textContent = pt.name + "  \u00B7  " + pt.dx;
-    clockEl.textContent = hhmm(simNow());
+    clockEl.textContent = clockLabel();
     paneMar.innerHTML = "";
     var m = el("div","mar");
 
@@ -902,6 +1026,7 @@ function renderMonitor(app, roomId){
     list(sched, "Scheduled");
     list(prn, "PRN");
     paneMar.appendChild(m);
+    if (keepScroll) m.scrollTop = keepScroll;
   }
 
   function drawLog(){
@@ -928,7 +1053,7 @@ function renderMonitor(app, roomId){
       if (conflicts(med)) flags.push("Allergy conflict");
       if (recordFor(med.id)) flags.push("Duplicate dose");
       if (!med.prn){
-        var d = atMin(med.at), now = simNow();
+        var d = dueMin(med), now = simNow();
         if (now < d - 30) flags.push("Given early");
         else if (now > d + 30) flags.push("Given late");
       }
@@ -950,6 +1075,7 @@ function renderMonitor(app, roomId){
     right("Dose", med.d);
     right("Route", med.r);
     right("Time", med.prn ? "PRN \u00B7 " + med.prn : "Scheduled " + hhmm(atMin(med.at)));
+    if (state.d0 || state.rt) right("Date", clockLabel().split("  ").slice(1).join(" "));
     box.appendChild(r);
 
     if (conflicts(med))
@@ -960,7 +1086,7 @@ function renderMonitor(app, roomId){
     if (prior)
       box.appendChild(el("div","warn","Already recorded at " + prior.at + " this shift."));
     if (!med.prn){
-      var d = atMin(med.at), now = simNow();
+      var d = dueMin(med), now = simNow();
       if (now < d - 30) box.appendChild(el("div","warn","Not yet time. Scheduled for " + hhmm(d) + ", it is " + hhmm(now) + "."));
       else if (now > d + 30) box.appendChild(el("div","warn","Past due. Scheduled for " + hhmm(d) + ", it is " + hhmm(now) + "."));
     }
@@ -1001,7 +1127,7 @@ function renderMonitor(app, roomId){
 
   log = loadLog();
   drawMAR(); drawLog(); applyTabs();
-  setInterval(function(){ clockEl.textContent = hhmm(simNow()); drawMAR(); }, 15000);
+  setInterval(function(){ clockEl.textContent = clockLabel(); drawMAR(); }, 15000);
 
   /* ---- waveform engine ---- */
   var ctx = canvas.getContext("2d");
@@ -1042,11 +1168,7 @@ function renderMonitor(app, roomId){
 
   var x = 0, last = null, beatU = 0, respU = 0, vfPhase = 0, beatLen = 1, rr_jitter = 1;
   var lastY = [null,null,null];
-  var LANES = [
-    {c:"var(--ecg)",   col:"#2ee06a", amp:0.34},
-    {c:"var(--pleth)", col:"#22d3ee", amp:0.30},
-    {c:"var(--resp)",  col:"#facc15", amp:0.26}
-  ];
+  var LANES = [{key:"hr", amp:0.34}, {key:"spo2", amp:0.30}, {key:"rr", amp:0.26}];
   function laneBox(i){
     var pad = 26, h = (H - pad*2)/3;
     return {top: pad + i*h, h: h, mid: pad + i*h + h/2};
@@ -1065,7 +1187,10 @@ function renderMonitor(app, roomId){
 
   var SWEEP = 6;  // seconds of trace across the screen
   function frame(ts){
-    if (!W || !H) size();
+    if (!W || !H){
+      size();
+      if (!W || !H){ last = null; requestAnimationFrame(frame); return; }  // pane hidden
+    }
     if (last == null) last = ts;
     var dt = Math.min((ts - last)/1000, 0.1); last = ts;
 
@@ -1098,7 +1223,7 @@ function renderMonitor(app, roomId){
         respU += dt / rdur; if (respU >= 1) respU -= 1;
         y = state.rr > 0 ? B.mid - Math.sin(respU*Math.PI*2) * B.h * L.amp : B.mid;
       }
-      ctx.strokeStyle = L.col; ctx.lineWidth = 1.8; ctx.lineJoin="round"; ctx.lineCap="round";
+      ctx.strokeStyle = state.col[L.key]; ctx.lineWidth = 1.8; ctx.lineJoin="round"; ctx.lineCap="round";
       ctx.beginPath();
       if (lastY[i] == null || nx < x) ctx.moveTo(nx, y); else ctx.moveTo(x, lastY[i]);
       ctx.lineTo(nx, y); ctx.stroke();
@@ -1186,7 +1311,9 @@ function renderControl(app){
       var hit = rooms.filter(function(r){ return r.group === g; }).map(function(r){ return r.id; });
       return hit.length ? hit : [rooms[0].id];
     }
-    return [targetKey.slice(2) || rooms[0].id];
+    var one = targetKey.slice(2) || rooms[0].id;
+    if (!scoped && !roomById(one)) one = rooms[0].id;   // the saved room was deleted
+    return [one];
   }
   var ids = targetIds();
   var roomId = ids[0];
@@ -1194,6 +1321,8 @@ function renderControl(app){
   try { state.patient = localStorage.getItem("vs-pt") || state.patient; } catch(e){}
   state = sane(state);
   state.t0 = Date.now();
+  state.col = storedColors();
+  (function(){ var ck = storedClock(); state.rt = ck.rt; state.s0 = ck.s0; state.d0 = ck.d0; })();
   var trend = null, sync = null, ticker = null;
 
   var w = el("div","ctl");
@@ -1201,6 +1330,11 @@ function renderControl(app){
   var back = el("button","tab nav","Stations");
   back.onclick = function(){ location.href = location.pathname + location.search; };
   head.appendChild(back);
+  if (!scoped){
+    var toSetup = el("button","tab nav","Setup");
+    toSetup.onclick = function(){ location.hash = "setup"; };
+    head.appendChild(toSetup);
+  }
   var toScen = el("button","tab nav","Scenarios");
   toScen.onclick = function(){ location.hash = "scenarios"; };
   head.appendChild(toScen);
@@ -1211,6 +1345,11 @@ function renderControl(app){
     var toRooms = el("button","tab nav","Rooms");
     toRooms.onclick = function(){ location.hash = "rooms"; };
     head.appendChild(toRooms);
+  }
+  if (!scoped){
+    var toCol = el("button","tab nav","Colours");
+    toCol.onclick = function(){ location.hash = "colors"; };
+    head.appendChild(toCol);
   }
   var toStation = el("button","tab nav","Monitor");
   toStation.onclick = function(){ location.hash = "room=" + encodeURIComponent(roomId); };
@@ -1253,12 +1392,13 @@ function renderControl(app){
   }
   var psel = document.createElement("select");
   (function(){
-    var groups = {};
+    var groups = {}, mine = {};
+    customPatients().forEach(function(pt){ mine[pt.id] = true; });
     allPatients().forEach(function(pt){
-      var g = pt.course || "Your patients";
+      var g = mine[pt.id] ? "Your patients" : (pt.course || "Other");
       (groups[g] = groups[g] || []).push(pt);
     });
-    ["Your patients"].concat(COURSES).forEach(function(g){
+    ["Your patients"].concat(COURSES).concat(["Other"]).forEach(function(g){
       if (!groups[g]) return;
       var og = document.createElement("optgroup"); og.label = g;
       groups[g].forEach(function(pt){
@@ -1274,8 +1414,8 @@ function renderControl(app){
     logs = {}; renderLogs(); push();
   };
   head.appendChild(psel);
-  var rb = el("button","chip","Restart 08:00");
-  rb.onclick = function(){ state.t0 = Date.now(); logs = {}; renderLogs(); push(); };
+  var rb = el("button","chip", state.rt ? "Clear logs" : ("Restart " + hhmm(state.s0)));
+  rb.onclick = function(){ state.t0 = Date.now(); logs = {}; renderLogs(); push(true); };
   head.appendChild(rb);
   var dot = el("span","dot"); head.appendChild(dot);
   w.appendChild(head);
@@ -1284,6 +1424,23 @@ function renderControl(app){
   var btext = el("span"); banner.appendChild(btext);
   var bstop = el("button","","Stop"); banner.appendChild(bstop);
   w.appendChild(banner);
+
+  var modBox = el("div");
+  w.appendChild(modBox);
+  function drawMods(){
+    modBox.innerHTML = "";
+    modBox.appendChild(toggle("Vitals monitor", state.mods.mon, function(on){
+      state.mods.mon = on;
+      if (!on && !state.mods.mar) state.mods.mar = true;
+      push(true); drawMods();
+    }, "ok"));
+    modBox.appendChild(toggle("Medication chart", state.mods.mar, function(on){
+      state.mods.mar = on;
+      if (!on && !state.mods.mon) state.mods.mon = true;
+      push(true); drawMods();
+    }, "ok"));
+  }
+  drawMods();
 
   var body = el("div"); w.appendChild(body);
 
@@ -1338,7 +1495,11 @@ function renderControl(app){
   }
   renderLogs();
 
-  var editor = buildEditor(body, state, function(ns){ state = ns; trend = null; banner.classList.remove("show"); push(); }, null);
+  var editor = buildEditor(body, state, function(ns){
+    ns.mods = state.mods; ns.col = state.col;
+    ns.rt = state.rt; ns.s0 = state.s0; ns.d0 = state.d0;
+    state = ns; trend = null; banner.classList.remove("show"); push();
+  }, null);
 
   function connect(){
     sync = Broadcaster(ids, function(msg){
@@ -1361,7 +1522,9 @@ function renderControl(app){
   }
 
   function startTrend(s){
-    if (!s.m){ var v0 = Object.assign({}, s.v, {patient: state.patient, t0: state.t0}); state = sane(v0); trend = null; banner.classList.remove("show"); editor.refresh(state); push(); return; }
+    if (!s.m){ var v0 = Object.assign({}, s.v, {patient: state.patient, t0: state.t0,
+               mods: state.mods, col: state.col,
+               rt: state.rt, s0: state.s0, d0: state.d0}); state = sane(v0); trend = null; banner.classList.remove("show"); editor.refresh(state); push(); return; }
     trend = {from: Object.assign({}, state), to: sane(s.v), total: s.m*60, left: s.m*60, name: s.n};
     banner.classList.add("show");
     push();
@@ -1378,6 +1541,8 @@ function renderControl(app){
     });
     ns.rhythm = k > 0.5 ? trend.to.rhythm : trend.from.rhythm;
     ns.patient = state.patient; ns.t0 = state.t0;
+    ns.mods = state.mods; ns.col = state.col;
+    ns.rt = state.rt; ns.s0 = state.s0; ns.d0 = state.d0;
     state = sane(ns);
     var mm = Math.floor(Math.max(trend.left,0)/60), ss = Math.max(trend.left,0)%60;
     btext.innerHTML = "";
@@ -1399,12 +1564,12 @@ function field(label, value, oninput, opts){
   if (opts.placeholder) i.placeholder = opts.placeholder;
   i.value = (value == null ? "" : value);
   i.oninput = function(){ oninput(i.value); };
-  if (opts.type === "time") i.onchange = function(){ oninput(i.value); };
+  if (opts.type === "time" || opts.type === "date") i.onchange = function(){ oninput(i.value); };
   f.appendChild(i);
   return f;
 }
-function toggle(label, on, fn){
-  var b = el("button","tog" + (on ? " on" : ""));
+function toggle(label, on, fn, kind){
+  var b = el("button","tog" + (kind ? " " + kind : "") + (on ? " on" : ""));
   var bx = el("span","bx", on ? "\u2713" : "");
   b.appendChild(bx); b.appendChild(el("span","", label));
   b.onclick = function(){
@@ -1430,6 +1595,242 @@ function backupBox(host, read, write, onDone){
     write(parsed); onDone();
   };
   host.appendChild(restore);
+}
+
+/* ============================== SETUP PAGE ==============================
+   One screen to set the lab up before a session: which rooms are in play,
+   who is in each bed, and which modules that bed runs.
+   ====================================================================== */
+function renderSetup(app){
+  function savedSetup(){
+    try { return JSON.parse(localStorage.getItem("vs-setup") || "{}") || {}; }
+    catch(e){ return {}; }
+  }
+  function stash(cfg){
+    try { localStorage.setItem("vs-setup", JSON.stringify(cfg)); } catch(e){}
+  }
+  var saved = savedSetup();
+  var rooms = allRooms();
+  var cfg = {};
+  rooms.forEach(function(r, i){
+    var was = saved[r.id] || {};
+    cfg[r.id] = {
+      on:  was.on !== undefined ? !!was.on : (i < 4),
+      pid: was.pid || allPatients()[Math.min(i, allPatients().length - 1)].id,
+      mon: was.mon !== false,
+      mar: was.mar !== false
+    };
+  });
+  var startId = saved.__start || SCENARIOS[0].id;
+  var clk = storedClock();
+
+  function draw(){
+    app.innerHTML = "";
+    var w = el("div","ctl");
+    var head = el("div","ctlhead");
+    var back = el("button","tab nav","Console");
+    back.onclick = function(){ location.hash = "control"; };
+    head.appendChild(back);
+    head.appendChild(el("h1","","Set up the lab"));
+    w.appendChild(head);
+    w.appendChild(el("div","empty","Turn on the rooms you are using, put a patient in each bed, " +
+      "and choose what that bed runs. Applying starts every room you turned on at the shift clock " +
+      "set below, each with a clean medication record."));
+
+    /* bulk switches */
+    var bulk = el("div","chips");
+    [["All rooms on", function(){ rooms.forEach(function(r){ cfg[r.id].on = true; }); }],
+     ["All rooms off", function(){ rooms.forEach(function(r){ cfg[r.id].on = false; }); }],
+     ["Vitals + chart", function(){ rooms.forEach(function(r){ cfg[r.id].mon = true; cfg[r.id].mar = true; }); }],
+     ["Chart only", function(){ rooms.forEach(function(r){ cfg[r.id].mon = false; cfg[r.id].mar = true; }); }],
+     ["Vitals only", function(){ rooms.forEach(function(r){ cfg[r.id].mon = true; cfg[r.id].mar = false; }); }]
+    ].forEach(function(pair){
+      var b = el("button","chip", pair[0]);
+      b.onclick = function(){ pair[1](); draw(); };
+      bulk.appendChild(b);
+    });
+    w.appendChild(bulk);
+
+    var sf = el("div","fld");
+    sf.appendChild(el("label","","Starting point for every room"));
+    var ssel = document.createElement("select");
+    allScenarios().forEach(function(sc){
+      var o = document.createElement("option");
+      o.value = sc.id; o.textContent = sc.n + (sc.m ? "  (over " + sc.m + " min)" : "");
+      if (sc.id === startId) o.selected = true;
+      ssel.appendChild(o);
+    });
+    ssel.onchange = function(){ startId = ssel.value; };
+    sf.appendChild(ssel);
+    w.appendChild(sf);
+
+    w.appendChild(el("div","sec","Shift clock"));
+    var modes = el("div","chips");
+    [["Simulated", false], ["Real time", true]].forEach(function(pair){
+      var b = el("button","chip" + (clk.rt === pair[1] ? " sel" : ""), pair[0]);
+      b.onclick = function(){ clk.rt = pair[1]; draw(); };
+      modes.appendChild(b);
+    });
+    w.appendChild(modes);
+    if (clk.rt){
+      w.appendChild(el("div","empty","Every room follows the real clock and date on the device " +
+        "showing it. Medication times are judged against that."));
+    } else {
+      var ct = el("div","row2");
+      ct.appendChild(field("Start date", clk.d0, function(v){ clk.d0 = v; }, {type:"date"}));
+      ct.appendChild(field("Start time", hhmm(clk.s0), function(v){
+        var mm = String(v == null ? "" : v).match(/^(\d{1,2}):(\d{2})$/);
+        if (mm) clk.s0 = Math.min(23, parseInt(mm[1],10)) * 60 + Math.min(59, parseInt(mm[2],10));
+      }, {type:"time"}));
+      w.appendChild(ct);
+      w.appendChild(el("div","empty","The clock starts here when you apply and runs forward in " +
+        "real time from there. Leave the date blank to show a time only."));
+    }
+
+    w.appendChild(el("div","sec","Rooms"));
+    rooms.forEach(function(r){
+      var c = cfg[r.id];
+      var card = el("div","medcard");
+      if (!c.on) card.style.opacity = ".55";
+      var h = el("div","medhead");
+      h.appendChild(el("span","mt", r.name + (r.group ? "  \u00B7  " + r.group : "")));
+      var onb = el("button","mini", c.on ? "In use" : "Off");
+      if (c.on) onb.style.cssText += ";color:#6ee7a0;border-color:#2b6b45;background:#12301f";
+      onb.onclick = function(){ c.on = !c.on; draw(); };
+      h.appendChild(onb);
+      card.appendChild(h);
+
+      if (c.on){
+        var pf = el("div","fld");
+        pf.appendChild(el("label","","Patient"));
+        var psel = document.createElement("select");
+        var mine = {};
+        customPatients().forEach(function(pt){ mine[pt.id] = true; });
+        var groups = {};
+        allPatients().forEach(function(pt){
+          var g = mine[pt.id] ? "Your patients" : (pt.course || "Other");
+          (groups[g] = groups[g] || []).push(pt);
+        });
+        ["Your patients"].concat(COURSES).concat(["Other"]).forEach(function(g){
+          if (!groups[g]) return;
+          var og = document.createElement("optgroup"); og.label = g;
+          groups[g].forEach(function(pt){
+            var o = document.createElement("option");
+            o.value = pt.id; o.textContent = pt.name;
+            if (pt.id === c.pid) o.selected = true;
+            og.appendChild(o);
+          });
+          psel.appendChild(og);
+        });
+        psel.onchange = function(){ c.pid = psel.value; };
+        pf.appendChild(psel);
+        card.appendChild(pf);
+
+        card.appendChild(toggle("Vitals monitor", c.mon, function(on){
+          c.mon = on; if (!on && !c.mar) c.mar = true; draw();
+        }, "ok"));
+        card.appendChild(toggle("Medication chart", c.mar, function(on){
+          c.mar = on; if (!on && !c.mon) c.mon = true; draw();
+        }, "ok"));
+        card.appendChild(el("div","empty","Link ends with  #room=" + r.id));
+      }
+      w.appendChild(card);
+    });
+
+    var acts = el("div","acts");
+    acts.style.marginTop = "16px";
+    var go = el("button","b-give","Apply to the lab");
+    go.onclick = function(){
+      var live = rooms.filter(function(r){ return cfg[r.id].on; });
+      if (!live.length){ go.textContent = "Turn on at least one room"; return; }
+      var sc = null;
+      allScenarios().forEach(function(x){ if (x.id === startId) sc = x; });
+      var base = sc ? sc.v : {};
+      var stamp = Date.now(), cols = storedColors();
+      saveClock(clk);
+      live.forEach(function(r){
+        var c = cfg[r.id];
+        var st = sane({
+          hr: base.hr, sbp: base.sbp, dbp: base.dbp, spo2: base.spo2,
+          rr: base.rr, temp: base.temp, rhythm: base.rhythm,
+          patient: c.pid, t0: stamp, rn: r.name,
+          mods: {mon: c.mon, mar: c.mar}, col: cols,
+          rt: clk.rt, s0: clk.s0, d0: clk.d0
+        });
+        Sync(r.id, null, null).send(st);
+      });
+      var store = {};
+      rooms.forEach(function(r){ store[r.id] = cfg[r.id]; });
+      store.__start = startId;
+      stash(store);
+      go.textContent = "Sent to " + live.length + " room" + (live.length === 1 ? "" : "s");
+    };
+    acts.appendChild(go);
+    w.appendChild(acts);
+    w.appendChild(el("div","empty","To change a room once a scenario is running, use the Vitals " +
+      "and Chart switches on the console instead \u2014 those take effect without restarting the shift."));
+    app.appendChild(w);
+  }
+  draw();
+}
+
+/* ============================== COLOURS =============================== */
+function renderColors(app){
+  var col = storedColors();
+  function draw(){
+    app.innerHTML = "";
+    var w = el("div","ctl");
+    var head = el("div","ctlhead");
+    var back = el("button","tab nav","Console");
+    back.onclick = function(){ location.hash = "control"; };
+    head.appendChild(back);
+    head.appendChild(el("h1","","Colours"));
+    w.appendChild(head);
+    w.appendChild(el("div","empty","Each colour drives both the number and its trace on the " +
+      "monitor. Saving sends them to every room the console is driving."));
+
+    var prev = el("div","medcard");
+    prev.style.background = "#000";
+    COLOR_FIELDS.forEach(function(f){
+      var row = el("div");
+      row.style.cssText = "display:flex;align-items:center;gap:10px;padding:5px 0";
+      var sw = el("span");
+      sw.style.cssText = "width:34px;height:18px;border-radius:5px;flex:none;background:" + col[f[0]];
+      row.appendChild(sw);
+      var t = el("span","", f[1]);
+      t.style.cssText = "font-size:13px;font-weight:650;color:" + col[f[0]];
+      row.appendChild(t);
+      prev.appendChild(row);
+    });
+    w.appendChild(prev);
+
+    COLOR_FIELDS.forEach(function(f){
+      var fl = el("div","fld");
+      fl.appendChild(el("label","", f[1]));
+      var i = document.createElement("input");
+      i.type = "color"; i.value = col[f[0]];
+      i.style.cssText = "height:48px;padding:4px";
+      i.oninput = function(){ col[f[0]] = i.value; };
+      i.onchange = function(){ col[f[0]] = i.value; draw(); };
+      fl.appendChild(i);
+      w.appendChild(fl);
+    });
+
+    var acts = el("div","acts");
+    acts.style.marginTop = "14px";
+    var save = el("button","b-give","Save colours");
+    save.onclick = function(){
+      if (!saveColors(col)){ save.textContent = "Could not save on this device"; return; }
+      location.hash = "control";
+    };
+    acts.appendChild(save);
+    var reset = el("button","b-hold","Defaults");
+    reset.onclick = function(){ col = saneColors({}); draw(); };
+    acts.appendChild(reset);
+    w.appendChild(acts);
+    app.appendChild(w);
+  }
+  draw();
 }
 
 /* ============================= ROOM EDITOR ============================= */
@@ -1803,7 +2204,7 @@ function renderPatients(app){
           if (on){ m.prn = m.prn || "as needed"; m.at = null; }
           else { m.prn = null; m.at = m.at || "0800"; }
           drawMeds();
-        }));
+        }, "ok"));
         if (m.prn)
           c.appendChild(field("Given for", m.prn, function(v){ m.prn = v || "as needed"; },
                               {placeholder:"e.g. pain or fever"}));
@@ -1861,6 +2262,8 @@ function route(){
   if (h.indexOf("patients") === 0) return renderPatients(app);
   if (h.indexOf("scenarios") === 0) return renderScenarios(app);
   if (h.indexOf("rooms") === 0) return renderRooms(app);
+  if (h.indexOf("setup") === 0) return renderSetup(app);
+  if (h.indexOf("colors") === 0) return renderColors(app);
   var r = param("room");
   if (r && roomById(r)) return renderMonitor(app, r);
   if (r) return renderMonitor(app, slugify(r) || "1");
