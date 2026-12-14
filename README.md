@@ -27,7 +27,7 @@ rate change stretches the complex correctly:
 | Asystole | baseline with fine noise |
 
 **Instructor console** — pick a station, set any value with the steppers, choose
-a rhythm, or run one of nine scenarios. A scenario *trends* the vitals toward its
+a rhythm, or run a scenario. A scenario *trends* the vitals toward its
 target over its run time, so students watch a patient deteriorate instead of
 seeing the numbers jump. Scenarios: stable, hypovolemic shock, early sepsis,
 respiratory distress, opioid oversedation, new A-fib with RVR, V-tach with a
@@ -35,7 +35,9 @@ pulse, arrest, post-op recovery.
 
 **MAR** — a simulated shift clock starts at 08:00 and runs in real time, so the
 0800 medications are due when the sim opens and the 0900s come due during it.
-Five patients, each with their own orders, scheduled and PRN.
+Eleven built-in patients across three rotations — med-surg, OB and peds — each with
+their own orders, scheduled and PRN. Peds patients carry a weight in the history and
+weight-based doses, so the student has to check the maths.
 
 Tapping a medication opens a confirmation showing the five rights, plus any
 warning that applies: charted allergy, not yet time, past due, already given.
@@ -44,9 +46,33 @@ enabled. An allergy conflict does **not** block the dose — the student is allo
 to make the error, and it is recorded with a flag for debrief. Holding asks for a
 reason.
 
-Three of the five patients carry a deliberate trap: a sulfa allergy with
-furosemide ordered, a penicillin allergy with cefazolin ordered, and a codeine
-allergy with hydrocodone PRN.
+Five of the built-in patients carry a deliberate trap: a sulfa allergy with
+furosemide ordered, a penicillin allergy with cefazolin, a codeine allergy with
+hydrocodone, an NSAID allergy with ketorolac, and an amoxicillin allergy with
+ampicillin.
+
+**Patients** — a built-in editor, reached from the console. Name, age, sex, admitting
+diagnosis, medical history, allergies, and a medication list with dose, route and
+either a scheduled time or a PRN reason. Two switches per medication mark it high
+alert or set it as an allergy trap. Copy a built-in patient and edit the copy, or
+start from scratch.
+
+Custom patients live in the console's browser and travel to the stations inside the
+state message, so a bedside iPad needs no roster of its own. The editor has a backup
+box for carrying them to another device.
+
+**Rooms** — name the rooms the way the lab calls them (103, Bay 2, Sim A) and put the
+ones that run together in a group. Each room's link is derived from its name. The
+console can then drive one room, a whole group at once, or every room.
+
+Every bedside monitor carries an **Instructor** button that opens a console pinned to
+that room alone — no room selector, nothing else reachable. The full console, opened
+from the launcher, is the one that can target groups.
+
+**Scenarios** — a second editor, same shape as the patient one. Name, a note, how many
+minutes to reach the target, the six target values and a rhythm. Zero minutes applies
+the numbers at once; anything higher walks them there. Copy a built-in scenario and
+change its numbers, or build one from nothing.
 
 **Log** — every dose given or held this shift, with time, reason and flags.
 
@@ -89,7 +115,8 @@ sync layer.
 }
 ```
 
-3. Put the database URL plus that path at the top of `index.html`:
+3. Put the database URL plus that path at the top of `index.html`. If this repository
+   came preconfigured for a lab, the line is already filled in:
 
 ```js
 var FIREBASE_URL = "https://your-project-default-rtdb.firebaseio.com/simlab7f3a";
