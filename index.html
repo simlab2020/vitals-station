@@ -249,10 +249,10 @@ var FIREBASE_URL = "https://simlab-vitals-default-rtdb.firebaseio.com/simlab7f3a
    A copy is kept in this browser so the page still works if the database
    cannot be reached.
    -------------------------------------------------------------------------- */
-var CONFIG_KEYS = ["patients","meds","rooms","scenarios","colors","clock","setup"];
+var CONFIG_KEYS = ["patients","meds","rooms","scenarios","colors","clock","setup","seeded"];
 var CONFIG = null;
 function blankConfig(){
-  return {patients:[], meds:[], rooms:[], scenarios:[], colors:{}, clock:{}, setup:{}};
+  return {patients:[], meds:[], rooms:[], scenarios:[], colors:{}, clock:{}, setup:{}, seeded:{}};
 }
 function cacheConfig(){
   try { localStorage.setItem("vs-config", JSON.stringify(CONFIG)); } catch(e){}
@@ -303,6 +303,14 @@ function saveSection(key, value){
   return true;
 }
 function pushAll(){ CONFIG_KEYS.forEach(function(k){ saveSection(k, CONFIG[k]); }); }
+/* Once a list has been seeded from the examples, an empty list means empty on
+   purpose \u2014 not "show me the examples again". */
+function isSeeded(k){ return !!(CONFIG && CONFIG.seeded && CONFIG.seeded[k]); }
+function markSeeded(k){
+  var sd = (CONFIG && CONFIG.seeded) || {};
+  sd[k] = true;
+  saveSection("seeded", sd);
+}
 /* Settings edited on another machine arrive here without a reload. */
 function watchConfig(onChange){
   if (!FIREBASE_URL) return;
@@ -365,7 +373,7 @@ function defaultRooms(){
 }
 function saneRoom(r){
   r = r || {};
-  var name = String(r.name == null ? "" : r.name).slice(0,24).trim() || "Room";
+  var name = String(r.name == null ? "" : r.name).slice(0,24).trim() || "Bed";
   return {id: slugify(r.id) || slugify(name) || "r",
           name: name,
           group: String(r.group == null ? "" : r.group).slice(0,24).trim()};
@@ -376,6 +384,11 @@ function customRooms(){
 }
 function saveRooms(list){ return saveSection("rooms", list); }
 function allRooms(){ return customRooms() || defaultRooms(); }
+/* A room holds beds. group is the room, name is the bed within it. */
+function roomLabel(r){
+  if (!r) return "";
+  return r.group ? (r.group + " " + r.name) : r.name;
+}
 function roomById(id){
   var all = allRooms();
   for (var i=0;i<all.length;i++) if (all[i].id === id) return all[i];
@@ -493,71 +506,6 @@ var PATIENTS = [
    {id:"kcl",  n:"Potassium chloride",  d:"20 mEq", r:"PO",      at:"0900"},
    {id:"apap", n:"Acetaminophen",       d:"650 mg", r:"PO",      prn:"pain or fever"}
   ]},
- {id:"tran", course:"Med-surg", name:"David Tran", age:54, sex:"M", mrn:"SIM-40288",
-  dx:"Post-op day 1, cholecystectomy",
-  history:"Laparoscopic cholecystectomy yesterday morning. Obesity, obstructive sleep apnea. Tolerating clear liquids.",
-  allergies:[{label:"Penicillin"}],
-  meds:[
-   {id:"cefa", n:"Cefazolin",    d:"1 g",    r:"IV piggyback", at:"0800", trap:true},
-   {id:"enox", n:"Enoxaparin",   d:"40 mg",  r:"Subcut",       at:"0800", high:true},
-   {id:"docu", n:"Docusate",     d:"100 mg", r:"PO",           at:"0900"},
-   {id:"onda", n:"Ondansetron",  d:"4 mg",   r:"IV push",      prn:"nausea"},
-   {id:"oxyc", n:"Oxycodone",    d:"5 mg",   r:"PO",           prn:"pain", high:true}
-  ]},
- {id:"whit", course:"Med-surg", name:"Arlene Whitfield", age:81, sex:"F", mrn:"SIM-40311",
-  dx:"Pneumonia with atrial fibrillation",
-  history:"Community-acquired pneumonia, three days of cough and fever. Chronic atrial fibrillation on anticoagulation. Lives alone, uses a walker.",
-  allergies:[],
-  meds:[
-   {id:"ceft", n:"Ceftriaxone",  d:"1 g",     r:"IV piggyback", at:"0800"},
-   {id:"azit", n:"Azithromycin", d:"500 mg",  r:"PO",           at:"0800"},
-   {id:"apix", n:"Apixaban",     d:"5 mg",    r:"PO",           at:"0900", high:true},
-   {id:"albu", n:"Albuterol",    d:"2.5 mg",  r:"Nebulizer",    at:"1000"},
-   {id:"apa2", n:"Acetaminophen",d:"650 mg",  r:"PO",           prn:"pain or fever"}
-  ]},
- {id:"boone", course:"Med-surg", name:"Jesse Boone", age:24, sex:"M", mrn:"SIM-40357",
-  dx:"Diabetic ketoacidosis",
-  history:"Type 1 diabetes since age nine. Ran out of insulin four days ago. Presented with vomiting, abdominal pain and rapid breathing.",
-  allergies:[],
-  meds:[
-   {id:"nacl", n:"Sodium chloride 0.9%", d:"125 mL/hr",      r:"IV infusion", at:"0800"},
-   {id:"insu", n:"Insulin regular",      d:"0.1 unit/kg/hr", r:"IV infusion", at:"0800", high:true},
-   {id:"kiv",  n:"Potassium chloride",   d:"20 mEq",         r:"IV infusion", at:"0900", high:true},
-   {id:"onb",  n:"Ondansetron",          d:"4 mg",           r:"IV push",     prn:"nausea"}
-  ]},
- {id:"okafor", course:"Med-surg", name:"Grace Okafor", age:72, sex:"F", mrn:"SIM-40402",
-  dx:"COPD exacerbation",
-  history:"COPD on home oxygen at 2 litres. Former smoker, fifty pack-years. Two exacerbations in the past year.",
-  allergies:[{label:"Codeine"}],
-  meds:[
-   {id:"pred", n:"Prednisone",   d:"40 mg",  r:"PO",        at:"0800"},
-   {id:"ipra", n:"Ipratropium",  d:"0.5 mg", r:"Nebulizer", at:"0800"},
-   {id:"pant", n:"Pantoprazole", d:"40 mg",  r:"PO",        at:"0900"},
-   {id:"doxy", n:"Doxycycline",  d:"100 mg", r:"PO",        at:"1000"},
-   {id:"hydr", n:"Hydrocodone",  d:"5 mg",   r:"PO",        prn:"cough", trap:true, high:true}
-  ]},
-
- {id:"pryor", course:"OB", name:"Danielle Pryor", age:27, sex:"F", mrn:"SIM-50118",
-  dx:"Postpartum day 1, vaginal delivery",
-  history:"Spontaneous vaginal delivery yesterday at 39 weeks with no complications. First baby. Breastfeeding, reports moderate perineal soreness.",
-  allergies:[],
-  meds:[
-   {id:"oxy1", n:"Oxytocin",         d:"20 units in 1000 mL LR", r:"IV infusion", at:"0800", high:true},
-   {id:"ibu1", n:"Ibuprofen",        d:"600 mg",   r:"PO", at:"0800"},
-   {id:"pnv",  n:"Prenatal vitamin", d:"1 tablet", r:"PO", at:"0800"},
-   {id:"doc1", n:"Docusate",         d:"100 mg",   r:"PO", at:"0900"},
-   {id:"apa3", n:"Acetaminophen",    d:"650 mg",   r:"PO", prn:"pain"}
-  ]},
- {id:"belanger", course:"OB", name:"Marisa Belanger", age:31, sex:"F", mrn:"SIM-50163",
-  dx:"Severe preeclampsia at 34 weeks",
-  history:"Admitted with blood pressure 164/108, headache and visual changes. Magnesium for seizure prophylaxis and steroids for fetal lung maturity. Reflexes and respiratory rate hourly.",
-  allergies:[],
-  meds:[
-   {id:"mag",  n:"Magnesium sulfate", d:"2 g/hr", r:"IV infusion", at:"0800", high:true},
-   {id:"labe", n:"Labetalol",         d:"20 mg",  r:"IV push",     at:"0800", high:true},
-   {id:"beta", n:"Betamethasone",     d:"12 mg",  r:"IM",          at:"0900"},
-   {id:"apa4", n:"Acetaminophen",     d:"650 mg", r:"PO",          prn:"headache"}
-  ]},
  {id:"alvarado", course:"OB", name:"Keisha Alvarado", age:34, sex:"F", mrn:"SIM-50204",
   dx:"Post-op day 1, cesarean section",
   history:"Repeat cesarean at 39 weeks. Up to the chair this morning. Incisional pain rated six out of ten. Note the allergy before you reach for pain relief.",
@@ -568,27 +516,6 @@ var PATIENTS = [
    {id:"eno2", n:"Enoxaparin",  d:"40 mg",  r:"Subcut",  at:"0900", high:true},
    {id:"doc2", n:"Docusate",    d:"100 mg", r:"PO",      at:"0900"},
    {id:"oxy3", n:"Oxycodone",   d:"5 mg",   r:"PO",      prn:"pain", high:true}
-  ]},
-
- {id:"herrera", course:"Peds", name:"Mateo Herrera", age:7, sex:"M", mrn:"SIM-60142",
-  dx:"Asthma exacerbation",
-  history:"Weight 22 kg. Two days of cough and wheeze following a cold, using his rescue inhaler every three hours at home. Doses are weight based - check them against the weight.",
-  allergies:[],
-  meds:[
-   {id:"alb2", n:"Albuterol",    d:"2.5 mg",    r:"Nebulizer", at:"0800"},
-   {id:"ipr2", n:"Ipratropium",  d:"0.5 mg",    r:"Nebulizer", at:"0800"},
-   {id:"pred2",n:"Prednisolone", d:"2 mg/kg",   r:"PO",        at:"0800"},
-   {id:"apa5", n:"Acetaminophen",d:"15 mg/kg",  r:"PO",        prn:"fever"}
-  ]},
- {id:"lindqvist", course:"Peds", name:"Ava Lindqvist", age:3, sex:"F", mrn:"SIM-60187",
-  dx:"Gastroenteritis with moderate dehydration",
-  history:"Weight 14 kg. Vomiting and diarrhoea for two days with poor oral intake. Doses are weight based - check them against the weight.",
-  allergies:[],
-  meds:[
-   {id:"bol",  n:"Sodium chloride 0.9% bolus", d:"20 mL/kg",   r:"IV infusion", at:"0800"},
-   {id:"ond2", n:"Ondansetron",                d:"2 mg",       r:"IV push",     at:"0800"},
-   {id:"main", n:"D5 half normal saline",      d:"50 mL/hr",   r:"IV infusion", at:"0900"},
-   {id:"apa6", n:"Acetaminophen",              d:"15 mg/kg",   r:"PO",          prn:"fever"}
   ]},
  {id:"brackett", course:"Peds", name:"Owen Brackett", age:5, sex:"M", mrn:"SIM-60231",
   dx:"Post-op day 0, tonsillectomy",
@@ -693,11 +620,14 @@ function savedLibrary(){
 }
 function saveLibrary(list){ return saveSection("meds", list); }
 function medLibrary(){
+  if (isSeeded("meds")) return savedLibrary();
   var saved = savedLibrary();
   return saved.length ? saved : seedLibrary();
 }
 function ensureLibrary(){
+  if (isSeeded("meds")) return;
   if (!savedLibrary().length) saveLibrary(seedLibrary());
+  markSeeded("meds");
 }
 
 /* Custom patients live in this browser and travel to the stations inside the
@@ -708,13 +638,16 @@ function customPatients(){
 }
 function saveCustom(list){ return saveSection("patients", list); }
 function allPatients(){
+  if (isSeeded("patients")) return customPatients();
   var saved = customPatients();
   return saved.length ? saved : PATIENTS.map(sanePatient);
 }
 /* The first edit copies the built-ins into the roster, after which every
    patient is yours to change or remove. */
 function ensureRoster(){
+  if (isSeeded("patients")) return;
   if (!customPatients().length) saveCustom(PATIENTS.map(sanePatient));
+  markSeeded("patients");
 }
 function findPatient(id){
   var all = allPatients();
@@ -846,7 +779,7 @@ function Broadcaster(ids, onMar){
         var r = roomById(ids[i]);
         var body = {};
         for (var key in st) if (Object.prototype.hasOwnProperty.call(st, key)) body[key] = st[key];
-        body.rn = r ? r.name : ids[i];
+        body.rn = r ? roomLabel(r) : ids[i];
         k.send(body);
       });
     }
@@ -916,7 +849,7 @@ function renderLaunch(app){
       a.href = "#room=" + encodeURIComponent(r.id);
       var inner = el("div");
       inner.appendChild(el("div","", r.name));
-      inner.appendChild(el("span","","station"));
+      inner.appendChild(el("span","", r.group ? "bed" : "station"));
       a.appendChild(inner);
       g.appendChild(a);
     });
@@ -925,7 +858,7 @@ function renderLaunch(app){
   var ungrouped = rooms.filter(function(r){ return !r.group; });
   if (groups.length){
     groups.forEach(function(gr){
-      w.appendChild(el("h2","", gr));
+      w.appendChild(el("h2","", "Room " + gr));
       w.appendChild(tiles(rooms.filter(function(r){ return r.group === gr; })));
     });
     if (ungrouped.length){
@@ -1087,8 +1020,11 @@ function renderMonitor(app, roomId){
   bSound.onclick = function(){
     sound = !sound;
     bSound.classList.toggle("on", sound);
+    bSound.title = sound ? "Pulse tone and alarms on" : "Sound off";
     if (sound && !audio){ try{ audio = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
     if (sound && audio && audio.state === "suspended") audio.resume();
+    alarmLevel = -1;        // re-evaluate against the current numbers
+    manageAlarm();
   };
 
   /* keep the iPad awake */
@@ -1142,6 +1078,7 @@ function renderMonitor(app, roomId){
     alarmOn("nibp", !state.sbp || state.sbp < ALARM.sbp[0] || state.sbp > ALARM.sbp[1]);
     alarmOn("rr",   state.rr < ALARM.rr[0] || state.rr > ALARM.rr[1]);
     alarmOn("temp", state.temp < ALARM.temp[0] || state.temp > ALARM.temp[1]);
+    manageAlarm();
   }
   paint();
 
@@ -1212,7 +1149,7 @@ function renderMonitor(app, roomId){
     var keepScroll = (function(){ var c = paneMar.firstChild; return c ? c.scrollTop : 0; })();
     var pt = state.patient;
     var rm = roomById(roomId);
-    lbl.textContent = state.rn || (rm ? rm.name : roomId);
+    lbl.textContent = state.rn || (rm ? roomLabel(rm) : roomId);
     nameEl.textContent = pt.name + "  \u00B7  " + pt.dx;
     clockEl.textContent = clockLabel();
     paneMar.innerHTML = "";
@@ -1428,6 +1365,66 @@ function renderMonitor(app, roomId){
     }catch(e){}
   }
 
+  /* ---- alarms ----------------------------------------------------------
+     Monitors do not alarm with one long note; they use a short burst of
+     pulses that repeats. Three pulses for something that needs attention,
+     five for something that needs it now, and the gap between repeats is
+     much shorter for the urgent one.
+     --------------------------------------------------------------------- */
+  var alarmTimer = null, alarmLevel = -1;
+  function tone(freq, at, dur, vol){
+    var out = audio.createGain();
+    out.connect(audio.destination);
+    out.gain.setValueAtTime(0.0001, at);
+    out.gain.linearRampToValueAtTime(vol, at + 0.012);
+    out.gain.setValueAtTime(vol, at + dur - 0.03);
+    out.gain.exponentialRampToValueAtTime(0.0008, at + dur);
+    out.gain.linearRampToValueAtTime(0, at + dur + 0.012);
+    [[1, 1], [2, 0.3], [3, 0.12]].forEach(function(h){
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.type = "sine"; o.frequency.setValueAtTime(freq * h[0], at);
+      g.gain.value = h[1];
+      o.connect(g); g.connect(out);
+      o.start(at); o.stop(at + dur + 0.02);
+    });
+  }
+  function burst(level){
+    if (!sound || !audio) return;
+    try {
+      var t0 = audio.currentTime + 0.03;
+      if (level === 2){
+        [0, 0.17, 0.34, 0.74, 0.91].forEach(function(off, i){
+          tone(i < 3 ? 988 : 880, t0 + off, 0.11, 0.2);     // three, pause, two
+        });
+      } else {
+        [0, 0.21, 0.42].forEach(function(off){
+          tone(660, t0 + off, 0.13, 0.15);
+        });
+      }
+    } catch(e){}
+  }
+  function alarmSeverity(){
+    if (!state.mods.mon) return 0;                      // no monitor, no alarm
+    if (state.rhythm === "asystole" || state.rhythm === "vfib") return 2;
+    if (state.spo2 && state.spo2 < 85) return 2;
+    if (state.hr && (state.hr < 40 || state.hr > 150)) return 2;
+    if (state.hr < ALARM.hr[0] || state.hr > ALARM.hr[1]) return 1;
+    if (state.spo2 < ALARM.spo2[0]) return 1;
+    if (!state.sbp || state.sbp < ALARM.sbp[0] || state.sbp > ALARM.sbp[1]) return 1;
+    if (state.rr < ALARM.rr[0] || state.rr > ALARM.rr[1]) return 1;
+    if (state.temp < ALARM.temp[0] || state.temp > ALARM.temp[1]) return 1;
+    return 0;
+  }
+  function manageAlarm(){
+    var lv = sound ? alarmSeverity() : 0;
+    if (lv === alarmLevel) return;
+    alarmLevel = lv;
+    if (alarmTimer){ clearInterval(alarmTimer); alarmTimer = null; }
+    if (!lv) return;
+    burst(lv);
+    alarmTimer = setInterval(function(){ burst(alarmLevel); }, lv === 2 ? 9000 : 26000);
+  }
+
   var SWEEP = 6;  // seconds of trace across the screen
   function frame(ts){
     if (!W || !H){
@@ -1444,7 +1441,7 @@ function renderMonitor(app, roomId){
 
     // erase just ahead of the pen
     ctx.fillStyle = "#000";
-    ctx.fillRect(x, 0, (nx - x) + Math.max(px*0.06, 14), H);
+    ctx.fillRect(x, 0, (nx - x) + Math.max(W * 0.022, 18), H);
 
     for (var i=0;i<3;i++){
       var L = LANES[i], B = laneBox(i), y;
@@ -1583,7 +1580,7 @@ function renderControl(app){
   head.appendChild(toStation);
 
   var here = roomById(roomId);
-  head.appendChild(el("h1","", scoped ? (here ? here.name : roomId) : "Control console"));
+  head.appendChild(el("h1","", scoped ? (here ? roomLabel(here) : roomId) : "Control console"));
   if (scoped){
     head.appendChild(el("span","chip sel", "this room only"));
   } else {
@@ -1597,7 +1594,7 @@ function renderControl(app){
       var og = document.createElement("optgroup"); og.label = "Groups";
       gs.forEach(function(g){
         var o = document.createElement("option");
-        o.value = "g:" + g; o.textContent = "All " + g;
+        o.value = "g:" + g; o.textContent = "All beds in " + g;
         if (targetKey === "g:" + g) o.selected = true;
         og.appendChild(o);
       });
@@ -1606,7 +1603,7 @@ function renderControl(app){
     var or_ = document.createElement("optgroup"); or_.label = "One room";
     allRooms().forEach(function(r){
       var o = document.createElement("option");
-      o.value = "r:" + r.id; o.textContent = r.name;
+      o.value = "r:" + r.id; o.textContent = roomLabel(r);
       if (targetKey === "r:" + r.id) o.selected = true;
       or_.appendChild(o);
     });
@@ -1710,7 +1707,7 @@ function renderControl(app){
       any = true;
       if (ids.length > 1){
         var rm = roomById(id);
-        logBox.appendChild(el("div","sec", rm ? rm.name : id));
+        logBox.appendChild(el("div","sec", rm ? roomLabel(rm) : id));
       }
       list.slice().reverse().slice(0,40).forEach(function(r){
         if (!r || typeof r !== "object") return;
@@ -2021,13 +2018,13 @@ function renderSetup(app){
   function savedSetup(){ return (CONFIG && CONFIG.setup) || {}; }
   function stash(cfg){ saveSection("setup", cfg); }
   var saved = savedSetup();
-  var rooms = allRooms();
+  var rooms = allRooms(), roster0 = allPatients();
   var cfg = {};
   rooms.forEach(function(r, i){
     var was = saved[r.id] || {};
     cfg[r.id] = {
       on:  was.on !== undefined ? !!was.on : (i < 4),
-      pid: was.pid || allPatients()[Math.min(i, allPatients().length - 1)].id,
+      pid: was.pid || (roster0.length ? roster0[Math.min(i, roster0.length - 1)].id : ""),
       mon: was.mon !== false,
       mar: was.mar !== false
     };
@@ -2043,8 +2040,10 @@ function renderSetup(app){
     head.appendChild(el("h1","","Set up the lab"));
     w.appendChild(head);
     w.appendChild(el("div","empty","Turn on the rooms you are using, put a patient in each bed, " +
-      "and choose what that bed runs. Applying starts every room you turned on at the shift clock " +
-      "set below, each with a clean medication record."));
+      "and choose what that bed runs. Start now sends it to every room you turned on and starts " +
+      "the shift clock with a clean medication record. Save, start later keeps the " +
+      "sheet without touching the rooms, so you can set a session up in advance and start it " +
+      "when the students are ready."));
 
     /* bulk switches */
     var bulk = el("div","chips");
@@ -2103,7 +2102,7 @@ function renderSetup(app){
       var card = el("div","medcard");
       if (!c.on) card.style.opacity = ".55";
       var h = el("div","medhead");
-      h.appendChild(el("span","mt", r.name + (r.group ? "  \u00B7  " + r.group : "")));
+      h.appendChild(el("span","mt", roomLabel(r)));
       var onb = el("button","mini", c.on ? "In use" : "Off");
       if (c.on) onb.style.cssText += ";color:#6ee7a0;border-color:#2b6b45;background:#12301f";
       onb.onclick = function(){ c.on = !c.on; draw(); };
@@ -2140,7 +2139,20 @@ function renderSetup(app){
         card.appendChild(toggle("Medication chart", c.mar, function(on){
           c.mar = on; if (!on && !c.mon) c.mon = true; draw();
         }, "ok"));
-        card.appendChild(el("div","empty","Link ends with  #room=" + r.id));
+        var linkRow = el("div");
+        linkRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:10px";
+        var open = document.createElement("a");
+        open.className = "mini";
+        open.href = "#room=" + encodeURIComponent(r.id);
+        open.target = "_blank";
+        open.rel = "noopener";
+        open.textContent = "Open monitor";
+        open.style.cssText += ";text-decoration:none";
+        linkRow.appendChild(open);
+        var lt = el("div","empty", "#room=" + r.id);
+        lt.style.padding = "0";
+        linkRow.appendChild(lt);
+        card.appendChild(linkRow);
       }
       roomGrid.appendChild(card);
     });
@@ -2148,12 +2160,21 @@ function renderSetup(app){
 
     var acts = el("div","acts");
     var liveNow = rooms.filter(function(r){ return cfg[r.id].on; }).length;
+
+    /* What the sheet remembers. Saving it sends nothing to the rooms. */
+    function sheet(){
+      var store = {};
+      rooms.forEach(function(r){ store[r.id] = cfg[r.id]; });
+      store.__start = startId;
+      return store;
+    }
+
     var go = el("button","b-give",
-      liveNow ? ("Apply to " + liveNow + " room" + (liveNow === 1 ? "" : "s"))
-              : "Turn on a room to apply");
+      liveNow ? ("Start now \u00B7 " + liveNow + " room" + (liveNow === 1 ? "" : "s"))
+              : "Turn on a room first");
     go.onclick = function(){
       var live = rooms.filter(function(r){ return cfg[r.id].on; });
-      if (!live.length){ go.textContent = "Turn on at least one room"; return; }
+      if (!live.length){ go.textContent = "Turn on a room first"; return; }
       var sc = null;
       allScenarios().forEach(function(x){ if (x.id === startId) sc = x; });
       var base = sc ? sc.v : {};
@@ -2170,18 +2191,25 @@ function renderSetup(app){
         });
         Sync(r.id, null, null).send(st);
       });
-      var store = {};
-      rooms.forEach(function(r){ store[r.id] = cfg[r.id]; });
-      store.__start = startId;
-      stash(store);
-      go.textContent = "Sent to " + live.length + " room" + (live.length === 1 ? "" : "s");
+      stash(sheet());
+      go.textContent = "Running in " + live.length + " room" + (live.length === 1 ? "" : "s");
     };
     acts.appendChild(go);
+
+    var hold = el("button","b-hold","Save, start later");
+    hold.style.cssText += ";background:#141a21;border-color:#2b3744;color:#8fa0b3";
+    hold.onclick = function(){
+      saveClock(clk);
+      stash(sheet());
+      hold.textContent = "Saved \u00B7 the rooms are untouched";
+    };
+    acts.appendChild(hold);
     var sticky = el("div","stickybar");
     sticky.appendChild(acts);
     w.appendChild(sticky);
-    w.appendChild(el("div","empty","To change a room once a scenario is running, use the Vitals " +
-      "and Chart switches on the console instead \u2014 those take effect without restarting the shift."));
+    w.appendChild(el("div","empty","Starting again resets the clock and clears the medication " +
+      "record in those rooms. To change a room once a scenario is running, use the Vitals and " +
+      "Chart switches on the console instead \u2014 those take effect without restarting the shift."));
     app.appendChild(w);
   }
   draw();
@@ -2248,11 +2276,14 @@ function renderColors(app){
 function renderRooms(app){
   var draft = allRooms().map(function(r){ return {name:r.name, group:r.group}; });
 
-  /* The id is derived from the name, so renaming a room changes its link. */
+  /* The id comes from the room and the bed, so renaming either changes the link. */
+  function bedId(r){
+    return slugify((r.group ? r.group + "-" : "") + r.name) || "bed";
+  }
   function withIds(arr){
     var seen = {}, out = [];
     arr.forEach(function(r){
-      var base = slugify(r.name) || "room", id = base, n = 2;
+      var base = bedId(r), id = base, n = 2;
       while (seen[id]){ id = base + "-" + n; n++; }
       seen[id] = true;
       out.push(saneRoom({id:id, name:r.name, group:r.group}));
@@ -2266,51 +2297,78 @@ function renderRooms(app){
     w.appendChild(navBar("rooms"));
     var head = el("div","ctlhead");
     head.appendChild(el("h1","","Rooms"));
-    var add = el("button","tab nav","Add room");
+    var add = el("button","tab nav","Add a bed");
     add.onclick = function(){ draft.push({name:"", group:""}); draw(); };
     head.appendChild(add);
     w.appendChild(head);
 
-    w.appendChild(el("div","empty","Name the rooms the way the lab calls them \u2014 103, Bay 2, " +
-      "Sim A. Put rooms that run together in the same group, and the console can drive the whole " +
-      "group at once. Each room's link is shown underneath; bookmark it on that room's iPad."));
+    w.appendChild(el("div","empty","Every monitor is a bed, and beds belong to a room. Put the " +
+      "room number in Room and the bed in Bed \u2014 103 and A, or Bay 2 and 1 \u2014 and they group " +
+      "together everywhere: on the home page, in Setup, and in the console, where you can drive " +
+      "every bed in a room at once. A bed with no room still works on its own. Each bed's link is " +
+      "shown on its card; bookmark it on that bed's iPad."));
 
-    var roomGrid2 = el("div","cols");
-    draft.forEach(function(r, idx){
+    function bedCard(r, idx){
       var c = el("div","medcard");
       var h = el("div","medhead");
-      h.appendChild(el("span","mt","Room " + (idx+1)));
+      h.appendChild(el("span","mt", roomLabel(r) || "New bed"));
       var d = el("button","del","Remove");
       d.onclick = function(){ draft.splice(idx,1); draw(); };
       h.appendChild(d);
       c.appendChild(h);
       var two = el("div","row2");
-      var linkLine = el("div","empty", "");
+      var linkLine = el("div","empty","");
       function refreshLink(){
-        var id = slugify(r.name);
-        linkLine.textContent = id ? ("Link ends with  #room=" + id) : "Give the room a name for its link";
+        var id = bedId(r);
+        linkLine.textContent = String(r.name).trim()
+          ? ("Link ends with  #room=" + id) : "Give the bed a name for its link";
       }
-      two.appendChild(field("Name", r.name, function(v){ r.name = v; refreshLink(); },
+      two.appendChild(field("Room", r.group, function(v){ r.group = v; refreshLink(); },
                             {placeholder:"e.g. 103"}));
-      two.appendChild(field("Group", r.group, function(v){ r.group = v; },
-                            {placeholder:"e.g. Med-surg"}));
+      two.appendChild(field("Bed", r.name, function(v){ r.name = v; refreshLink(); },
+                            {placeholder:"e.g. A"}));
       c.appendChild(two);
       refreshLink();
       linkLine.style.padding = "2px 0 0";
       c.appendChild(linkLine);
-      roomGrid2.appendChild(c);
+      return c;
+    }
+
+    var byRoom = {}, order = [];
+    draft.forEach(function(r, idx){
+      var k = String(r.group || "").trim();
+      if (!byRoom[k]){ byRoom[k] = []; order.push(k); }
+      byRoom[k].push(idx);
     });
-    w.appendChild(roomGrid2);
+    order.sort(function(a, b){
+      if (!a) return 1;
+      if (!b) return -1;
+      return a.localeCompare(b, undefined, {numeric:true});
+    });
+    order.forEach(function(k){
+      var hr = el("div");
+      hr.style.cssText = "display:flex;align-items:center;gap:10px;margin:20px 0 8px";
+      var ttl = el("div","sec", k ? ("Room " + k) : "Not in a room");
+      ttl.style.margin = "0";
+      hr.appendChild(ttl);
+      var more = el("button","mini","Add a bed here");
+      more.onclick = function(){ draft.push({name:"", group:k}); draw(); };
+      hr.appendChild(more);
+      w.appendChild(hr);
+      var grid = el("div","cols");
+      byRoom[k].forEach(function(idx){ grid.appendChild(bedCard(draft[idx], idx)); });
+      w.appendChild(grid);
+    });
 
     if (!draft.length)
-      w.appendChild(el("div","empty","No rooms. Tap Add room."));
+      w.appendChild(el("div","empty","No beds yet. Tap Add a bed."));
 
     var acts = el("div","acts");
     acts.style.marginTop = "14px";
-    var save = el("button","b-give","Save rooms");
+    var save = el("button","b-give","Save the layout");
     save.onclick = function(){
       var cleaned = draft.filter(function(r){ return String(r.name).trim(); });
-      if (!cleaned.length){ save.textContent = "Name at least one room"; return; }
+      if (!cleaned.length){ save.textContent = "Name at least one bed"; return; }
       if (!saveRooms(withIds(cleaned))){ save.textContent = "Could not save on this device"; return; }
       location.hash = "control";
     };
@@ -2524,19 +2582,19 @@ function renderPatients(app){
       w.appendChild(cg);
     });
 
-    var restore = el("button","bigbtn","Restore any missing built-in patients");
+    var restore = el("button","bigbtn","Restore the example patients");
     restore.style.marginTop = "14px";
     restore.onclick = function(){
       ensureRoster();
       var list = customPatients(), have = {}, added = 0;
       list.forEach(function(x){ have[x.id] = true; });
       PATIENTS.forEach(function(x){ if (!have[x.id]){ list.push(sanePatient(x)); added++; } });
-      if (!added){ restore.textContent = "All built-in patients are already here"; return; }
+      if (!added){ restore.textContent = "All example patients are already here"; return; }
       saveCustom(list); drawList();
     };
     w.appendChild(restore);
 
-    backupBox(w, customPatients, function(list){
+    backupBox(w, allPatients, function(list){
       saveCustom(list.slice(0,60).map(sanePatient));
     }, drawList);
     app.appendChild(w);

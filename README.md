@@ -51,6 +51,13 @@ An optional pulse tone sounds on each beat, and its pitch follows saturation the
 real oximeter does — about a semitone per point below 100%, so 98% sounds at 784 Hz and
 86% at 392 Hz. A desaturation is audible before anyone looks up at the screen.
 
+Alarms use the burst pattern real monitors use rather than one long note. Three pulses,
+repeating every 26 seconds, for a value outside its window. Five — three, a gap, then
+two — repeating every 9 seconds for something urgent: asystole, V-fib, a saturation
+below 85, or a rate under 40 or over 150. The burst stops on its own when the value
+comes back into range. The same speaker button controls both the pulse tone and the
+alarms.
+
 Five rhythms, generated from waveform math rather than looped recordings, so a
 rate change stretches the complex correctly:
 
@@ -73,9 +80,10 @@ pulse, arrest, post-op recovery.
 starts at 08:00, so the 0800 medications are due when the sim opens and the 0900s come
 due during it. The start time and date are settable from the Setup page, or the clock
 can simply follow real time.
-Eleven built-in patients across three rotations — med-surg, OB and peds — each with
-their own orders, scheduled and PRN. Peds patients carry a weight in the history and
-weight-based doses, so the student has to check the maths.
+Three worked examples ship with it, one per rotation — med-surg, OB and peds — each
+with scheduled and PRN orders. The peds example carries a weight in the history and
+weight-based doses, so the student has to check the maths. They are examples to copy or
+delete, not fixtures.
 
 Tapping a medication opens a confirmation showing the five rights, plus any
 warning that applies: charted allergy, not yet time, past due, already given.
@@ -84,16 +92,16 @@ enabled. An allergy conflict does **not** block the dose — the student is allo
 to make the error, and it is recorded with a flag for debrief. Holding asks for a
 reason.
 
-Five of the built-in patients carry a deliberate trap: a sulfa allergy with
-furosemide ordered, a penicillin allergy with cefazolin, a codeine allergy with
-hydrocodone, an NSAID allergy with ketorolac, and an amoxicillin allergy with
-ampicillin.
+Each example carries a deliberate trap: a sulfa allergy with furosemide ordered, an
+NSAID allergy with ketorolac after a cesarean, and an amoxicillin allergy with
+ampicillin after a tonsillectomy.
 
 **Patients** — a built-in editor, reached from the console. Name, age, sex, admitting
 diagnosis, medical history, allergies, and a medication list with dose, route and
 either a scheduled time or a PRN reason. Two switches per medication mark it high
-alert or set it as an allergy trap. Every patient is editable and removable, built-in
-ones included — the eleven that ship are seed data, not fixed entries. The first edit
+alert or set it as an allergy trap. Every patient is editable and removable, examples
+included — the three that ship are seed data, not fixed entries. Delete all of them and
+they stay deleted. The first edit
 copies them into your roster, and a button restores any you have since deleted. Duplicate
 sits next to Save for building a variant.
 
@@ -103,8 +111,13 @@ roster of its own.
 **Setup** — the whole lab on one screen. Turn on the rooms you are using, put a patient
 in each bed, and choose whether that bed runs the vitals monitor, the medication chart,
 or both. Pick a starting scenario and set the shift clock — a start time,
-an optional date, or real time — then apply it to every room at once; each one begins
-with a clean record. Bulk switches set every room to vitals-only, chart-only or
+an optional date, or real time.
+
+Two ways out of the sheet. **Start now** sends it to every room you turned on and starts
+the shift clock with a clean medication record. **Save, start later** keeps the sheet
+without touching the rooms, so a session can be built in advance and started when the
+students arrive. Each room card carries an **Open monitor** link that opens that bed in
+a new tab, alongside the link text for bookmarking. Bulk switches set every room to vitals-only, chart-only or
 both in one tap.
 
 Modules can also be switched mid-session from the console, which takes effect without
@@ -124,9 +137,12 @@ free text on purpose, so `40 mg`, `125 mL/hr`, `20 units in 1000 mL LR` and
 When writing a patient's orders you pick from this list and then set the time or make it
 PRN, rather than retyping the drug each time. A blank entry is still there for one-offs.
 
-**Rooms** — name the rooms the way the lab calls them (103, Bay 2, Sim A) and put the
-ones that run together in a group. Each room's link is derived from its name. The
-console can then drive one room, a whole group at once, or every room.
+**Rooms** — every monitor is a bed, and beds belong to a room. Give each one a **Room**
+(103, Bay 2) and a **Bed** (A, 1), and they group together everywhere: on the home page,
+in Setup, in the room editor, and in the console, where the target list offers *all beds
+in 103* as well as any single bed or the whole lab. That covers both cases — the same
+patient in every bed of a room, or a different patient in each. A bed with no room still
+works on its own. Each bed's link is derived from room and bed together.
 
 Every bedside monitor carries an **Instructor** button that opens a console pinned to
 that room alone — no room selector, nothing else reachable. The full console, opened
