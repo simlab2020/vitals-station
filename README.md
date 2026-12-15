@@ -9,11 +9,24 @@ that bed. An instructor console drives any station from a tablet.
 
 ![station](docs/station.png)
 
+## Finding your way around
+
+The home page is the hub, in three zones: **Run a session** (Set up the lab, Control
+console), **Bedside monitors** (one tile per room, grouped), and **Build** (Rooms,
+Patients, Scenarios, Colours). Every instructor page carries the same navigation bar
+with the current page marked, so you can move between them without going back first.
+
+Students only ever need their own station's link.
+
 ## What's in it
 
 **Bedside monitor** — three swept waveforms and the numbers beside them: heart
 rate, SpO2, NIBP with MAP, respiratory rate, temperature. Values outside their
-alarm window flash. Optional pulse tone.
+alarm window flash.
+
+An optional pulse tone sounds on each beat, and its pitch follows saturation the way a
+real oximeter does — about a semitone per point below 100%, so 98% sounds at 784 Hz and
+86% at 392 Hz. A desaturation is audible before anyone looks up at the screen.
 
 Five rhythms, generated from waveform math rather than looped recordings, so a
 rate change stretches the complex correctly:

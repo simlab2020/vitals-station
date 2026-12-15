@@ -64,6 +64,24 @@
   .sheetbox{background:#0b0e12;border:1px solid var(--line);border-bottom:none;
     border-radius:16px 16px 0 0;width:100%;max-width:620px;max-height:86vh;overflow:auto;padding:16px 16px 28px}
   .ctl{height:100%;overflow:auto;padding:16px 16px 48px;max-width:720px;margin:0 auto}
+  .nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+    margin:0 0 14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+  .navsep{width:1px;height:18px;background:var(--line);margin:0 5px;flex:none}
+  .tab.here{color:var(--ecg);border-color:#2b6b45;background:#12301f}
+  .stickybar{position:sticky;bottom:0;z-index:5;margin-top:16px;padding:18px 0 8px;
+    background:linear-gradient(to top, #000 74%, rgba(0,0,0,0))}
+  .cols{display:grid;grid-template-columns:1fr;gap:9px;align-items:start}
+  .cols > *{margin-bottom:0!important}
+  @media (min-width:900px){
+    .ctl{max-width:1120px;padding:20px 22px 56px}
+    .launch{max-width:1120px;padding:28px 22px 60px}
+    .sheetbox{max-width:820px}
+    .cols{grid-template-columns:repeat(auto-fill,minmax(310px,1fr))}
+  }
+  @media (min-width:1500px){
+    .ctl, .launch{max-width:1360px}
+    .cols{grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
+  }
   .ctlhead{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
   .ctlhead h1{font-size:19px;margin:0;font-weight:650;flex:1}
   select{background:var(--panel);border:1px solid var(--line);border-radius:9px;color:var(--text);
@@ -682,9 +700,27 @@ function renderLaunch(app){
   var w = el("div","launch");
   w.appendChild(el("h1","","Vitals Station"));
   var p = el("p","sub"); p.textContent =
-    "Simulated bedside monitors for the lab. Open a station on the iPad at that bed, open the console on the instructor tablet. Each station keeps its own numbers.";
+    "Simulated bedside monitors for the lab. Students open a station on the iPad at that bed; " +
+    "staff and instructors run the session from the console. Each station keeps its own numbers.";
   w.appendChild(p);
   var rooms = allRooms(), groups = roomGroups();
+
+  function bigLink(href, title, blurb){
+    var a = document.createElement("a");
+    a.className = "bigbtn"; a.href = href;
+    a.appendChild(el("div","", title));
+    a.appendChild(el("small","", blurb));
+    return a;
+  }
+
+  w.appendChild(el("h2","","Run a session"));
+  var runRow = el("div","cols");
+  runRow.appendChild(bigLink("#setup", "Set up the lab",
+    "Which rooms are in play, who is in each bed, what that bed runs, and the shift clock."));
+  runRow.appendChild(bigLink("#control", "Control console",
+    "Drive one room, a group, or the whole lab: vitals, rhythm and scenarios."));
+  w.appendChild(runRow);
+
   function tiles(list){
     var g = el("div","grid");
     list.forEach(function(r){
@@ -712,18 +748,14 @@ function renderLaunch(app){
     w.appendChild(el("h2","","Bedside monitors"));
     w.appendChild(tiles(rooms));
   }
-  w.appendChild(el("h2","","Instructor"));
-  var su = document.createElement("a");
-  su.className = "bigbtn"; su.href = "#setup";
-  su.appendChild(el("div","","Set up the lab"));
-  su.appendChild(el("small","","Choose the rooms in play, who is in each bed, and whether that bed runs vitals, the chart, or both."));
-  w.appendChild(su);
-  var c = document.createElement("a");
-  c.className = "bigbtn"; c.href = "#control";
-  c.appendChild(el("div","","Control console"));
-  var s = el("small","","Drive any station: set vitals, run a scenario, trend over time.");
-  c.appendChild(s);
-  w.appendChild(c);
+  w.appendChild(el("h2","","Build"));
+  var buildRow = el("div","cols");
+  [["#rooms",     "Rooms",     "Name the rooms and sort them into groups."],
+   ["#patients",  "Patients",  "Patients, histories, allergies and medication orders."],
+   ["#scenarios", "Scenarios", "Target vitals, and how long they take to get there."],
+   ["#colors",    "Colours",   "The colour of each vital and its matching trace."]
+  ].forEach(function(t){ buildRow.appendChild(bigLink(t[0], t[1], t[2])); });
+  w.appendChild(buildRow);
   var n = el("div","note"); n.textContent =
     "Bookmark a station's link on its own iPad and it opens straight to that bed. Tap the gear on a monitor to set its numbers at the bedside without the console.";
   w.appendChild(n);
@@ -1173,15 +1205,33 @@ function renderMonitor(app, roomId){
     var pad = 26, h = (H - pad*2)/3;
     return {top: pad + i*h, h: h, mid: pad + i*h + h/2};
   }
+  /* Pulse tone. The pitch follows saturation the way a real oximeter does
+     — roughly a semitone per point below 100% — so a desaturation is
+     audible before anyone looks up at the screen. */
+  function pulseHz(){
+    var sp = clamp(state.spo2, 60, 100);
+    return Math.max(330, Math.min(880, 880 * Math.pow(2, (sp - 100) / 12)));
+  }
   function beep(){
     if (!sound || !audio) return;
     try{
-      var o = audio.createOscillator(), gn = audio.createGain();
-      o.frequency.value = 880; o.connect(gn); gn.connect(audio.destination);
-      gn.gain.setValueAtTime(0.0001, audio.currentTime);
-      gn.gain.exponentialRampToValueAtTime(0.09, audio.currentTime+0.01);
-      gn.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime+0.09);
-      o.start(); o.stop(audio.currentTime+0.1);
+      var t = audio.currentTime, f = pulseHz();
+      var out = audio.createGain();
+      out.connect(audio.destination);
+      out.gain.setValueAtTime(0.0001, t);
+      out.gain.linearRampToValueAtTime(0.22, t + 0.005);        // fast, but not a click
+      out.gain.exponentialRampToValueAtTime(0.0008, t + 0.085); // soft tail
+      out.gain.linearRampToValueAtTime(0, t + 0.095);
+      var lp = audio.createBiquadFilter();                      // takes the edge off
+      lp.type = "lowpass"; lp.frequency.value = f * 3.2; lp.Q.value = 0.7;
+      lp.connect(out);
+      [[f, 1], [f * 2, 0.16]].forEach(function(pair){           // a little body
+        var o = audio.createOscillator(), g = audio.createGain();
+        o.type = "sine"; o.frequency.setValueAtTime(pair[0], t);
+        g.gain.value = pair[1];
+        o.connect(g); g.connect(lp);
+        o.start(t); o.stop(t + 0.105);
+      });
     }catch(e){}
   }
 
@@ -1241,6 +1291,7 @@ function buildEditor(host, state, onChange, onDone){
   host.innerHTML = "";
   var cur = sane(state);
   var refreshers = [];
+  var grid = el("div","cols");
   function row(key, label, fmt, step, min, max){
     var r = el("div","row");
     var minus = el("button","step","−");
@@ -1262,13 +1313,14 @@ function buildEditor(host, state, onChange, onDone){
     ["pointerup","pointerleave","pointercancel"].forEach(function(e){
       minus.addEventListener(e, release); plus.addEventListener(e, release); });
     refreshers.push(function(st){ v.textContent = fmt(st); });
-    host.appendChild(r);
+    grid.appendChild(r);
   }
   row("hr","Heart rate", function(c){ return c.hr + " bpm"; }, 2, 0, 250);
   row("bp","Blood pressure", function(c){ return c.sbp + "/" + c.dbp; }, 2, 0, 300);
   row("spo2","SpO₂", function(c){ return c.spo2 + " %"; }, 1, 0, 100);
   row("rr","Respiratory rate", function(c){ return c.rr + " br/min"; }, 1, 0, 80);
   row("temp","Temperature", function(c){ return c.temp.toFixed(1) + " °F"; }, 0.1, 85, 110);
+  host.appendChild(grid);
 
   host.appendChild(el("div","sec","Rhythm"));
   var chips = el("div","chips");
@@ -1326,30 +1378,12 @@ function renderControl(app){
   var trend = null, sync = null, ticker = null;
 
   var w = el("div","ctl");
+  if (!scoped) w.appendChild(navBar("control"));
   var head = el("div","ctlhead");
-  var back = el("button","tab nav","Stations");
-  back.onclick = function(){ location.href = location.pathname + location.search; };
-  head.appendChild(back);
-  if (!scoped){
-    var toSetup = el("button","tab nav","Setup");
-    toSetup.onclick = function(){ location.hash = "setup"; };
-    head.appendChild(toSetup);
-  }
-  var toScen = el("button","tab nav","Scenarios");
-  toScen.onclick = function(){ location.hash = "scenarios"; };
-  head.appendChild(toScen);
-  var toPts = el("button","tab nav","Patients");
-  toPts.onclick = function(){ location.hash = "patients"; };
-  head.appendChild(toPts);
-  if (!scoped){
-    var toRooms = el("button","tab nav","Rooms");
-    toRooms.onclick = function(){ location.hash = "rooms"; };
-    head.appendChild(toRooms);
-  }
-  if (!scoped){
-    var toCol = el("button","tab nav","Colours");
-    toCol.onclick = function(){ location.hash = "colors"; };
-    head.appendChild(toCol);
+  if (scoped){
+    var bHome = el("button","tab nav","Home");
+    bHome.onclick = goHome;
+    head.appendChild(bHome);
   }
   var toStation = el("button","tab nav","Monitor");
   toStation.onclick = function(){ location.hash = "room=" + encodeURIComponent(roomId); };
@@ -1429,12 +1463,14 @@ function renderControl(app){
   w.appendChild(modBox);
   function drawMods(){
     modBox.innerHTML = "";
-    modBox.appendChild(toggle("Vitals monitor", state.mods.mon, function(on){
+    var mg = el("div","cols");
+    modBox.appendChild(mg);
+    mg.appendChild(toggle("Vitals monitor", state.mods.mon, function(on){
       state.mods.mon = on;
       if (!on && !state.mods.mar) state.mods.mar = true;
       push(true); drawMods();
     }, "ok"));
-    modBox.appendChild(toggle("Medication chart", state.mods.mar, function(on){
+    mg.appendChild(toggle("Medication chart", state.mods.mar, function(on){
       state.mods.mar = on;
       if (!on && !state.mods.mon) state.mods.mon = true;
       push(true); drawMods();
@@ -1554,6 +1590,30 @@ function renderControl(app){
   connect();
 }
 
+/* --------------------- one navigation bar, everywhere --------------------- */
+var NAV = [
+  {id:"control",   label:"Console"},
+  {id:"setup",     label:"Setup"},
+  {id:"rooms",     label:"Rooms"},
+  {id:"patients",  label:"Patients"},
+  {id:"scenarios", label:"Scenarios"},
+  {id:"colors",    label:"Colours"}
+];
+function goHome(){ location.href = location.pathname + location.search; }
+function navBar(current){
+  var bar = el("div","nav");
+  var home = el("button","tab nav","Home");
+  home.onclick = goHome;
+  bar.appendChild(home);
+  bar.appendChild(el("span","navsep"));
+  NAV.forEach(function(n){
+    var b = el("button","tab nav" + (n.id === current ? " here" : ""), n.label);
+    b.onclick = function(){ if (n.id !== current) location.hash = n.id; };
+    bar.appendChild(b);
+  });
+  return bar;
+}
+
 /* ------------------------- shared form controls ------------------------- */
 function field(label, value, oninput, opts){
   opts = opts || {};
@@ -1627,10 +1687,8 @@ function renderSetup(app){
   function draw(){
     app.innerHTML = "";
     var w = el("div","ctl");
+    w.appendChild(navBar("setup"));
     var head = el("div","ctlhead");
-    var back = el("button","tab nav","Console");
-    back.onclick = function(){ location.hash = "control"; };
-    head.appendChild(back);
     head.appendChild(el("h1","","Set up the lab"));
     w.appendChild(head);
     w.appendChild(el("div","empty","Turn on the rooms you are using, put a patient in each bed, " +
@@ -1649,7 +1707,6 @@ function renderSetup(app){
       b.onclick = function(){ pair[1](); draw(); };
       bulk.appendChild(b);
     });
-    w.appendChild(bulk);
 
     var sf = el("div","fld");
     sf.appendChild(el("label","","Starting point for every room"));
@@ -1688,6 +1745,8 @@ function renderSetup(app){
     }
 
     w.appendChild(el("div","sec","Rooms"));
+    w.appendChild(bulk);
+    var roomGrid = el("div","cols");
     rooms.forEach(function(r){
       var c = cfg[r.id];
       var card = el("div","medcard");
@@ -1734,12 +1793,15 @@ function renderSetup(app){
         }, "ok"));
         card.appendChild(el("div","empty","Link ends with  #room=" + r.id));
       }
-      w.appendChild(card);
+      roomGrid.appendChild(card);
     });
+    w.appendChild(roomGrid);
 
     var acts = el("div","acts");
-    acts.style.marginTop = "16px";
-    var go = el("button","b-give","Apply to the lab");
+    var liveNow = rooms.filter(function(r){ return cfg[r.id].on; }).length;
+    var go = el("button","b-give",
+      liveNow ? ("Apply to " + liveNow + " room" + (liveNow === 1 ? "" : "s"))
+              : "Turn on a room to apply");
     go.onclick = function(){
       var live = rooms.filter(function(r){ return cfg[r.id].on; });
       if (!live.length){ go.textContent = "Turn on at least one room"; return; }
@@ -1766,7 +1828,9 @@ function renderSetup(app){
       go.textContent = "Sent to " + live.length + " room" + (live.length === 1 ? "" : "s");
     };
     acts.appendChild(go);
-    w.appendChild(acts);
+    var sticky = el("div","stickybar");
+    sticky.appendChild(acts);
+    w.appendChild(sticky);
     w.appendChild(el("div","empty","To change a room once a scenario is running, use the Vitals " +
       "and Chart switches on the console instead \u2014 those take effect without restarting the shift."));
     app.appendChild(w);
@@ -1780,10 +1844,8 @@ function renderColors(app){
   function draw(){
     app.innerHTML = "";
     var w = el("div","ctl");
+    w.appendChild(navBar("colors"));
     var head = el("div","ctlhead");
-    var back = el("button","tab nav","Console");
-    back.onclick = function(){ location.hash = "control"; };
-    head.appendChild(back);
     head.appendChild(el("h1","","Colours"));
     w.appendChild(head);
     w.appendChild(el("div","empty","Each colour drives both the number and its trace on the " +
@@ -1852,10 +1914,8 @@ function renderRooms(app){
   function draw(){
     app.innerHTML = "";
     var w = el("div","ctl");
+    w.appendChild(navBar("rooms"));
     var head = el("div","ctlhead");
-    var back = el("button","tab nav","Console");
-    back.onclick = function(){ location.hash = "control"; };
-    head.appendChild(back);
     head.appendChild(el("h1","","Rooms"));
     var add = el("button","tab nav","Add room");
     add.onclick = function(){ draft.push({name:"", group:""}); draw(); };
@@ -1866,6 +1926,7 @@ function renderRooms(app){
       "Sim A. Put rooms that run together in the same group, and the console can drive the whole " +
       "group at once. Each room's link is shown underneath; bookmark it on that room's iPad."));
 
+    var roomGrid2 = el("div","cols");
     draft.forEach(function(r, idx){
       var c = el("div","medcard");
       var h = el("div","medhead");
@@ -1888,8 +1949,9 @@ function renderRooms(app){
       refreshLink();
       linkLine.style.padding = "2px 0 0";
       c.appendChild(linkLine);
-      w.appendChild(c);
+      roomGrid2.appendChild(c);
     });
+    w.appendChild(roomGrid2);
 
     if (!draft.length)
       w.appendChild(el("div","empty","No rooms. Tap Add room."));
@@ -1939,10 +2001,8 @@ function renderScenarios(app){
   function drawList(){
     app.innerHTML = "";
     var w = el("div","ctl");
+    w.appendChild(navBar("scenarios"));
     var head = el("div","ctlhead");
-    var back = el("button","tab nav","Console");
-    back.onclick = function(){ location.hash = "control"; };
-    head.appendChild(back);
     head.appendChild(el("h1","","Scenarios"));
     var add = el("button","tab nav","New scenario");
     add.onclick = function(){ drawForm(null); };
@@ -1972,9 +2032,13 @@ function renderScenarios(app){
     if (!custom.length)
       w.appendChild(el("div","empty","None yet. Tap New scenario, or copy a built-in one " +
         "below and change its numbers."));
-    custom.forEach(function(sc){ w.appendChild(row(sc, false)); });
+    var mineGrid = el("div","cols");
+    custom.forEach(function(sc){ mineGrid.appendChild(row(sc, false)); });
+    w.appendChild(mineGrid);
     w.appendChild(el("div","sec","Built in"));
-    SCENARIOS.forEach(function(sc){ w.appendChild(row(sc, true)); });
+    var biGrid = el("div","cols");
+    SCENARIOS.forEach(function(sc){ biGrid.appendChild(row(sc, true)); });
+    w.appendChild(biGrid);
     backupBox(w, customScenarios, function(list){
       saveScenarios(list.slice(0,60).map(saneScenario));
     }, drawList);
@@ -2071,10 +2135,8 @@ function renderPatients(app){
   function drawList(){
     app.innerHTML = "";
     var w = el("div","ctl");
+    w.appendChild(navBar("patients"));
     var head = el("div","ctlhead");
-    var back = el("button","tab nav","Console");
-    back.onclick = function(){ location.hash = "control"; };
-    head.appendChild(back);
     head.appendChild(el("h1","","Patients"));
     var add = el("button","tab nav","New patient");
     add.onclick = function(){ drawForm(null); };
@@ -2107,13 +2169,17 @@ function renderPatients(app){
     if (!custom.length)
       w.appendChild(el("div","empty","None yet. Tap New patient to build one from scratch, " +
         "or Copy a built-in patient below and edit the copy."));
-    custom.forEach(function(pt){ w.appendChild(row(pt, false)); });
+    var mineGrid = el("div","cols");
+    custom.forEach(function(pt){ mineGrid.appendChild(row(pt, false)); });
+    w.appendChild(mineGrid);
 
     COURSES.forEach(function(course){
       var inCourse = PATIENTS.filter(function(pt){ return pt.course === course; });
       if (!inCourse.length) return;
       w.appendChild(el("div","sec", course));
-      inCourse.forEach(function(pt){ w.appendChild(row(pt, true)); });
+      var cg = el("div","cols");
+      inCourse.forEach(function(pt){ cg.appendChild(row(pt, true)); });
+      w.appendChild(cg);
     });
 
     backupBox(w, customPatients, function(list){
@@ -2173,6 +2239,8 @@ function renderPatients(app){
       medBox.innerHTML = "";
       if (!pt.meds.length)
         medBox.appendChild(el("div","empty","No medications yet. The chart will be empty."));
+      var medGrid = el("div","cols");
+      medBox.appendChild(medGrid);
       pt.meds.forEach(function(m, idx){
         var c = el("div","medcard");
         var h = el("div","medhead");
@@ -2217,7 +2285,7 @@ function renderPatients(app){
                              function(on){ m.high = on; }));
         c.appendChild(toggle("Conflicts with this patient's allergy", !!m.trap,
                              function(on){ m.trap = on; }));
-        medBox.appendChild(c);
+        medGrid.appendChild(c);
       });
       var addm = el("button","bigbtn","Add a medication");
       addm.onclick = function(){
