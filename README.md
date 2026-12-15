@@ -9,6 +9,29 @@ that bed. An instructor console drives any station from a tablet.
 
 ![station](docs/station.png)
 
+## Where settings live
+
+Patients, the medication library, rooms, scenarios, colours, the shift clock and the
+setup sheet are stored **in the database**, under `/config`. Build a patient on a PC in
+the office and it is there on the tablet in the lab, and on every other machine. Any
+device can edit anything.
+
+Changes propagate live. A console subscribes to `/config`, so editing a patient's orders,
+the medication library, the colours or the clock on one machine reaches a running
+simulation on another within about a second — the console takes the change on board and
+sends it straight to the rooms it is driving, and a station redraws its chart without
+losing the doses already recorded. Adding or renaming **rooms** is the exception: a
+station's identity comes from its link, so that needs a reload.
+
+Each browser also keeps a copy. If the database is slow or unreachable the page falls
+back to that copy and keeps working, and the next save pushes back up. Settings made
+before the database was configured are lifted into it automatically on first load.
+
+Three things stay deliberately local to the device, because they describe that device
+rather than the lab: which room a console is driving, a station's own shift stamp when
+it is running alone, and a station's medication log (which is mirrored to the console
+anyway).
+
 ## Finding your way around
 
 The home page is the hub, in three zones: **Run a session** (Set up the lab, Control
@@ -69,12 +92,13 @@ ampicillin.
 **Patients** — a built-in editor, reached from the console. Name, age, sex, admitting
 diagnosis, medical history, allergies, and a medication list with dose, route and
 either a scheduled time or a PRN reason. Two switches per medication mark it high
-alert or set it as an allergy trap. Copy a built-in patient and edit the copy, or
-start from scratch.
+alert or set it as an allergy trap. Every patient is editable and removable, built-in
+ones included — the eleven that ship are seed data, not fixed entries. The first edit
+copies them into your roster, and a button restores any you have since deleted. Duplicate
+sits next to Save for building a variant.
 
-Custom patients live in the console's browser and travel to the stations inside the
-state message, so a bedside iPad needs no roster of its own. The editor has a backup
-box for carrying them to another device.
+Patients travel to the stations inside the state message, so a bedside iPad needs no
+roster of its own.
 
 **Setup** — the whole lab on one screen. Turn on the rooms you are using, put a patient
 in each bed, and choose whether that bed runs the vitals monitor, the medication chart,
@@ -90,6 +114,15 @@ restarting the shift — useful when a scenario needs vitals added partway throu
 the console is driving. Heart rate and the ECG share a colour, as do SpO2 and the pulse
 trace, and respiration and its trace. Blood pressure, temperature and the out-of-range
 alarm colour are set separately.
+
+**Medications** — a formulary the lab draws from, grouped into IV fluids, IV infusions,
+IV push, IV piggyback, oral, injection, inhaled and topical. Around sixty standard
+entries ship with it, each with a name, a dose, a route and a high-alert flag. Dose is
+free text on purpose, so `40 mg`, `125 mL/hr`, `20 units in 1000 mL LR` and
+`per sliding scale` all fit.
+
+When writing a patient's orders you pick from this list and then set the time or make it
+PRN, rather than retyping the drug each time. A blank entry is still there for one-offs.
 
 **Rooms** — name the rooms the way the lab calls them (103, Bay 2, Sim A) and put the
 ones that run together in a group. Each room's link is derived from its name. The

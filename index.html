@@ -243,6 +243,115 @@
    --------------------------------------------------------------------- */
 var FIREBASE_URL = "https://simlab-vitals-default-rtdb.firebaseio.com/simlab7f3a";
 
+/* ----------------------------- shared settings -----------------------------
+   Patients, the medication library, rooms, scenarios, colours, the clock and
+   the setup sheet live in the database, so any PC or tablet sees the same lab.
+   A copy is kept in this browser so the page still works if the database
+   cannot be reached.
+   -------------------------------------------------------------------------- */
+var CONFIG_KEYS = ["patients","meds","rooms","scenarios","colors","clock","setup"];
+var CONFIG = null;
+function blankConfig(){
+  return {patients:[], meds:[], rooms:[], scenarios:[], colors:{}, clock:{}, setup:{}};
+}
+function cacheConfig(){
+  try { localStorage.setItem("vs-config", JSON.stringify(CONFIG)); } catch(e){}
+}
+function cachedConfig(){
+  var c = blankConfig();
+  try {
+    var r = JSON.parse(localStorage.getItem("vs-config") || "{}");
+    if (r && typeof r === "object")
+      CONFIG_KEYS.forEach(function(k){ if (r[k] != null) c[k] = r[k]; });
+  } catch(e){}
+  return c;
+}
+/* Anything saved before settings were shared gets lifted up once. */
+function migrateLocal(){
+  var old = {patients:"vs-patients", meds:"vs-meds", rooms:"vs-rooms",
+             scenarios:"vs-scenarios", colors:"vs-colors", clock:"vs-clock", setup:"vs-setup"};
+  var moved = false;
+  CONFIG_KEYS.forEach(function(k){
+    var cur = CONFIG[k];
+    var empty = Array.isArray(cur) ? !cur.length : !cur || !Object.keys(cur).length;
+    if (!empty) return;
+    try {
+      var raw = localStorage.getItem(old[k]);
+      if (!raw) return;
+      var v = JSON.parse(raw);
+      if (v == null) return;
+      CONFIG[k] = v; moved = true;
+    } catch(e){}
+  });
+  if (moved) cacheConfig();
+  return moved;
+}
+function configUrl(path){
+  return String(FIREBASE_URL).replace(/\/+$/, "") + path + ".json";
+}
+function saveSection(key, value){
+  if (!CONFIG) CONFIG = blankConfig();
+  CONFIG[key] = value;
+  cacheConfig();
+  if (FIREBASE_URL){
+    try {
+      fetch(configUrl("/config/" + key), {method:"PUT",
+            headers:{"Content-Type":"application/json"},
+            body: JSON.stringify(value)}).catch(function(){});
+    } catch(e){}
+  }
+  return true;
+}
+function pushAll(){ CONFIG_KEYS.forEach(function(k){ saveSection(k, CONFIG[k]); }); }
+/* Settings edited on another machine arrive here without a reload. */
+function watchConfig(onChange){
+  if (!FIREBASE_URL) return;
+  var es;
+  try { es = new EventSource(configUrl("/config")); } catch(e){ return; }
+  function take(ev){
+    var d;
+    try { d = JSON.parse(ev.data); } catch(e){ return; }
+    if (!d || typeof d.path !== "string") return;
+    if (d.path === "/"){
+      if (!d.data || typeof d.data !== "object") return;
+      CONFIG_KEYS.forEach(function(k){ if (d.data[k] != null) CONFIG[k] = d.data[k]; });
+    } else {
+      var key = d.path.replace(/^\//, "").split("/")[0];
+      if (CONFIG_KEYS.indexOf(key) < 0) return;
+      if (d.path === "/" + key) CONFIG[key] = d.data;
+      else return;                       // a change deeper in; next full read picks it up
+    }
+    cacheConfig();
+    if (onChange) try { onChange(); } catch(e){}
+  }
+  es.addEventListener("put", take);
+  es.addEventListener("patch", take);
+}
+function loadConfig(done){
+  CONFIG = cachedConfig();
+  if (!FIREBASE_URL){ migrateLocal(); done(); return; }
+  var settled = false;
+  function finish(){
+    if (settled) return;
+    settled = true;
+    if (migrateLocal()) pushAll();   // first run on a shared database
+    done();
+  }
+  var timer = setTimeout(finish, 2500);        // never hang on a slow link
+  try {
+    fetch(configUrl("/config"), {cache:"no-store"})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (!settled && d && typeof d === "object"){
+          CONFIG_KEYS.forEach(function(k){ if (d[k] != null) CONFIG[k] = d[k]; });
+          cacheConfig();
+        }
+        clearTimeout(timer); finish();
+      })
+      .catch(function(){ clearTimeout(timer); finish(); });
+  } catch(e){ clearTimeout(timer); finish(); }
+}
+
 /* Rooms are editable. The id is what travels in links and in the database, so it is
    kept URL-safe; the name is what people read. Short names keep the two identical. */
 function slugify(v){
@@ -262,15 +371,10 @@ function saneRoom(r){
           group: String(r.group == null ? "" : r.group).slice(0,24).trim()};
 }
 function customRooms(){
-  try {
-    var r = JSON.parse(localStorage.getItem("vs-rooms") || "null");
-    return (Array.isArray(r) && r.length) ? r.slice(0,60).map(saneRoom) : null;
-  } catch(e){ return null; }
+  var r = (CONFIG && CONFIG.rooms) || [];
+  return (Array.isArray(r) && r.length) ? r.slice(0,60).map(saneRoom) : null;
 }
-function saveRooms(list){
-  try { localStorage.setItem("vs-rooms", JSON.stringify(list)); return true; }
-  catch(e){ return false; }
-}
+function saveRooms(list){ return saveSection("rooms", list); }
 function allRooms(){ return customRooms() || defaultRooms(); }
 function roomById(id){
   var all = allRooms();
@@ -303,14 +407,8 @@ function saneColors(c){
   }
   return o;
 }
-function storedColors(){
-  try { return saneColors(JSON.parse(localStorage.getItem("vs-colors") || "{}")); }
-  catch(e){ return saneColors({}); }
-}
-function saveColors(c){
-  try { localStorage.setItem("vs-colors", JSON.stringify(saneColors(c))); return true; }
-  catch(e){ return false; }
-}
+function storedColors(){ return saneColors((CONFIG && CONFIG.colors) || {}); }
+function saveColors(c){ return saveSection("colors", saneColors(c)); }
 /* Which modules a room is running. Both on unless told otherwise. */
 function saneMods(m){
   m = m || {};
@@ -339,15 +437,10 @@ var SCENARIOS = [
 SCENARIOS.forEach(function(x, i){ x.id = "sc" + (i+1); });
 
 function customScenarios(){
-  try {
-    var r = JSON.parse(localStorage.getItem("vs-scenarios") || "[]");
-    return Array.isArray(r) ? r.map(saneScenario) : [];
-  } catch(e){ return []; }
+  var r = (CONFIG && CONFIG.scenarios) || [];
+  return Array.isArray(r) ? r.map(saneScenario) : [];
 }
-function saveScenarios(list){
-  try { localStorage.setItem("vs-scenarios", JSON.stringify(list)); return true; }
-  catch(e){ return false; }
-}
+function saveScenarios(list){ return saveSection("scenarios", list); }
 function allScenarios(){ return SCENARIOS.concat(customScenarios()); }
 function saneScenario(x){
   x = x || {}; var v = x.v || {};
@@ -379,14 +472,8 @@ function saneClock(c){
   return {rt: !!c.rt, s0: s0,
           d0: /^\d{4}-\d{2}-\d{2}$/.test(c.d0) ? c.d0 : ""};
 }
-function storedClock(){
-  try { return saneClock(JSON.parse(localStorage.getItem("vs-clock") || "{}")); }
-  catch(e){ return saneClock({}); }
-}
-function saveClock(c){
-  try { localStorage.setItem("vs-clock", JSON.stringify(saneClock(c))); return true; }
-  catch(e){ return false; }
-}
+function storedClock(){ return saneClock((CONFIG && CONFIG.clock) || {}); }
+function saveClock(c){ return saveSection("clock", saneClock(c)); }
 function fmtDate(d){ return MONTHS[d.getMonth()] + " " + d.getDate(); }
 var HOLD_REASONS = ["Patient refused","Held per parameter","NPO","Not available"];
 
@@ -515,19 +602,120 @@ var PATIENTS = [
   ]}
 ];
 
+/* ---------------------------- medication library ----------------------------
+   A formulary you build once and draw from when writing a patient's orders.
+   Dose is free text on purpose: "40 mg", "125 mL/hr", "20 units in 1000 mL LR"
+   and "per sliding scale" all have to fit.
+   -------------------------------------------------------------------------- */
+var MED_CATS = ["IV fluids","IV infusions","IV push","IV piggyback",
+                "Oral","Injection","Inhaled","Topical"];
+var MED_SEED = [
+ ["Sodium chloride 0.9%","125 mL/hr","IV infusion","IV fluids",0],
+ ["Sodium chloride 0.9% bolus","20 mL/kg","IV infusion","IV fluids",0],
+ ["Lactated Ringer's","125 mL/hr","IV infusion","IV fluids",0],
+ ["D5 half normal saline","50 mL/hr","IV infusion","IV fluids",0],
+ ["Dextrose 5% in water","50 mL/hr","IV infusion","IV fluids",0],
+ ["Normal saline flush","10 mL","IV push","IV fluids",0],
+ ["Insulin regular","0.1 unit/kg/hr","IV infusion","IV infusions",1],
+ ["Heparin","12 units/kg/hr","IV infusion","IV infusions",1],
+ ["Magnesium sulfate","2 g/hr","IV infusion","IV infusions",1],
+ ["Oxytocin","20 units in 1000 mL LR","IV infusion","IV infusions",1],
+ ["Potassium chloride","20 mEq over 2 hr","IV infusion","IV infusions",1],
+ ["Norepinephrine","0.05 mcg/kg/min","IV infusion","IV infusions",1],
+ ["Nitroglycerin","5 mcg/min","IV infusion","IV infusions",1],
+ ["Propofol","25 mcg/kg/min","IV infusion","IV infusions",1],
+ ["Furosemide","40 mg","IV push","IV push",0],
+ ["Labetalol","20 mg","IV push","IV push",1],
+ ["Ondansetron","4 mg","IV push","IV push",0],
+ ["Morphine","2 mg","IV push","IV push",1],
+ ["Hydromorphone","0.5 mg","IV push","IV push",1],
+ ["Dexamethasone","10 mg","IV push","IV push",0],
+ ["Ketorolac","30 mg","IV push","IV push",0],
+ ["Adenosine","6 mg","IV push","IV push",1],
+ ["Naloxone","0.4 mg","IV push","IV push",1],
+ ["Famotidine","20 mg","IV push","IV push",0],
+ ["Cefazolin","1 g","IV piggyback","IV piggyback",0],
+ ["Ceftriaxone","1 g","IV piggyback","IV piggyback",0],
+ ["Vancomycin","1 g","IV piggyback","IV piggyback",1],
+ ["Ampicillin","1 g","IV piggyback","IV piggyback",0],
+ ["Piperacillin-tazobactam","3.375 g","IV piggyback","IV piggyback",0],
+ ["Metronidazole","500 mg","IV piggyback","IV piggyback",0],
+ ["Metoprolol tartrate","25 mg","PO","Oral",0],
+ ["Lisinopril","10 mg","PO","Oral",0],
+ ["Apixaban","5 mg","PO","Oral",1],
+ ["Warfarin","5 mg","PO","Oral",1],
+ ["Acetaminophen","650 mg","PO","Oral",0],
+ ["Ibuprofen","600 mg","PO","Oral",0],
+ ["Oxycodone","5 mg","PO","Oral",1],
+ ["Docusate","100 mg","PO","Oral",0],
+ ["Pantoprazole","40 mg","PO","Oral",0],
+ ["Prednisone","40 mg","PO","Oral",0],
+ ["Prednisolone","2 mg/kg","PO","Oral",0],
+ ["Azithromycin","500 mg","PO","Oral",0],
+ ["Doxycycline","100 mg","PO","Oral",0],
+ ["Potassium chloride","20 mEq","PO","Oral",0],
+ ["Metformin","500 mg","PO","Oral",0],
+ ["Levothyroxine","75 mcg","PO","Oral",0],
+ ["Prenatal vitamin","1 tablet","PO","Oral",0],
+ ["Ondansetron ODT","4 mg","Sublingual","Oral",0],
+ ["Enoxaparin","40 mg","Subcut","Injection",1],
+ ["Heparin","5000 units","Subcut","Injection",1],
+ ["Insulin lispro","per sliding scale","Subcut","Injection",1],
+ ["Insulin glargine","20 units","Subcut","Injection",1],
+ ["Betamethasone","12 mg","IM","Injection",0],
+ ["Ceftriaxone","250 mg","IM","Injection",0],
+ ["Rho(D) immune globulin","300 mcg","IM","Injection",1],
+ ["Albuterol","2.5 mg","Nebulizer","Inhaled",0],
+ ["Ipratropium","0.5 mg","Nebulizer","Inhaled",0],
+ ["Albuterol-ipratropium","3 mL","Nebulizer","Inhaled",0],
+ ["Budesonide","0.5 mg","Nebulizer","Inhaled",0],
+ ["Nitroglycerin ointment","1 inch","Topical","Topical",0],
+ ["Lidocaine patch 5%","1 patch","Topical","Topical",0],
+ ["Hydrocortisone cream 1%","apply thin layer","Topical","Topical",0]
+];
+function seedLibrary(){
+  return MED_SEED.map(function(m, i){
+    return {id:"lm" + i, n:m[0], d:m[1], r:m[2], cat:m[3], high:!!m[4]};
+  });
+}
+function saneLibMed(m){
+  m = m || {};
+  return {id:  clampStr(m.id, 24) || ("lm" + Date.now()),
+          n:   clampStr(m.n, 60) || "Medication",
+          d:   clampStr(m.d, 48),
+          r:   clampStr(m.r, 40) || ROUTES[0],
+          cat: clampStr(m.cat, 24) || MED_CATS[0],
+          high: !!m.high};
+}
+function savedLibrary(){
+  var r = (CONFIG && CONFIG.meds) || [];
+  return Array.isArray(r) ? r.slice(0, 400).map(saneLibMed) : [];
+}
+function saveLibrary(list){ return saveSection("meds", list); }
+function medLibrary(){
+  var saved = savedLibrary();
+  return saved.length ? saved : seedLibrary();
+}
+function ensureLibrary(){
+  if (!savedLibrary().length) saveLibrary(seedLibrary());
+}
+
 /* Custom patients live in this browser and travel to the stations inside the
    state message, so a station needs no roster of its own. */
 function customPatients(){
-  try {
-    var r = JSON.parse(localStorage.getItem("vs-patients") || "[]");
-    return Array.isArray(r) ? r.map(sanePatient) : [];
-  } catch(e){ return []; }
+  var r = (CONFIG && CONFIG.patients) || [];
+  return Array.isArray(r) ? r.map(sanePatient) : [];
 }
-function saveCustom(list){
-  try { localStorage.setItem("vs-patients", JSON.stringify(list)); return true; }
-  catch(e){ return false; }
+function saveCustom(list){ return saveSection("patients", list); }
+function allPatients(){
+  var saved = customPatients();
+  return saved.length ? saved : PATIENTS.map(sanePatient);
 }
-function allPatients(){ return PATIENTS.concat(customPatients()); }
+/* The first edit copies the built-ins into the roster, after which every
+   patient is yours to change or remove. */
+function ensureRoster(){
+  if (!customPatients().length) saveCustom(PATIENTS.map(sanePatient));
+}
 function findPatient(id){
   var all = allPatients();
   for (var i=0;i<all.length;i++) if (all[i].id === id) return all[i];
@@ -752,6 +940,7 @@ function renderLaunch(app){
   var buildRow = el("div","cols");
   [["#rooms",     "Rooms",     "Name the rooms and sort them into groups."],
    ["#patients",  "Patients",  "Patients, histories, allergies and medication orders."],
+   ["#meds",      "Medications", "The formulary: IV fluids, infusions, injections and orals."],
    ["#scenarios", "Scenarios", "Target vitals, and how long they take to get there."],
    ["#colors",    "Colours",   "The colour of each vital and its matching trace."]
   ].forEach(function(t){ buildRow.appendChild(bigLink(t[0], t[1], t[2])); });
@@ -911,13 +1100,17 @@ function renderMonitor(app, roomId){
   /* ---- sync in ---- */
   var sync = Sync(roomId, function(ns){
     var moved = (ns.patient.id !== state.patient.id) || (ns.t0 && ns.t0 !== state.t0);
+    var edited = !moved && JSON.stringify(ns.patient) !== JSON.stringify(state.patient);
     if (!ns.t0) ns.t0 = state.t0;
     state = ns; paint();
     applyTabs();
     if (moved){
       try { localStorage.setItem("vs-t0-" + roomId, String(state.t0)); } catch(e){}
       log = loadLog(); drawMAR(); drawLog();
-    } else { clockEl.textContent = clockLabel(); }
+    } else {
+      clockEl.textContent = clockLabel();
+      if (edited) drawMAR();            // orders changed under us
+    }
   });
   document.addEventListener("sync-live", function(){
     dot.classList.add("live"); linkTxt.textContent = "console linked";
@@ -1425,14 +1618,14 @@ function renderControl(app){
     head.appendChild(sel);
   }
   var psel = document.createElement("select");
-  (function(){
-    var groups = {}, mine = {};
-    customPatients().forEach(function(pt){ mine[pt.id] = true; });
+  function fillPatients(){
+    psel.innerHTML = "";
+    var groups = {};
     allPatients().forEach(function(pt){
-      var g = mine[pt.id] ? "Your patients" : (pt.course || "Other");
+      var g = pt.course || "Other";
       (groups[g] = groups[g] || []).push(pt);
     });
-    ["Your patients"].concat(COURSES).concat(["Other"]).forEach(function(g){
+    COURSES.concat(["Other"]).forEach(function(g){
       if (!groups[g]) return;
       var og = document.createElement("optgroup"); og.label = g;
       groups[g].forEach(function(pt){
@@ -1441,7 +1634,8 @@ function renderControl(app){
       });
       psel.appendChild(og);
     });
-  })();
+  }
+  fillPatients();
   psel.onchange = function(){
     state.patient = sanePatient(psel.value); state.t0 = Date.now();
     try { localStorage.setItem("vs-pt", state.patient.id); } catch(e){}
@@ -1482,13 +1676,17 @@ function renderControl(app){
 
   w.appendChild(el("div","sec","Scenarios"));
   var sc = el("div","scen");
-  allScenarios().forEach(function(s){
-    var b = el("button");
-    b.appendChild(el("div","", s.n));
-    b.appendChild(el("small","", s.m ? s.s + " · " + s.m + " min" : s.s + " · now"));
-    b.onclick = function(){ startTrend(s); };
-    sc.appendChild(b);
-  });
+  function fillScenarios(){
+    sc.innerHTML = "";
+    allScenarios().forEach(function(s){
+      var b = el("button");
+      b.appendChild(el("div","", s.n));
+      b.appendChild(el("small","", s.m ? s.s + " · " + s.m + " min" : s.s + " · now"));
+      b.onclick = function(){ startTrend(s); };
+      sc.appendChild(b);
+    });
+  }
+  fillScenarios();
   w.appendChild(sc);
   var note = el("div","note");
   note.textContent = (ids.length > 1
@@ -1588,6 +1786,19 @@ function renderControl(app){
     editor.refresh(state);
   }
   connect();
+
+  /* Someone edits a patient, the library, the colours or the clock on another
+     machine: take it on board and send it to the rooms we are driving. */
+  watchConfig(function(){
+    state.col = storedColors();
+    var ck = storedClock();
+    state.rt = ck.rt; state.s0 = ck.s0; state.d0 = ck.d0;
+    var fresh = findPatient(state.patient.id);
+    if (fresh) state.patient = sanePatient(fresh);
+    fillPatients();
+    fillScenarios();
+    push(true);
+  });
 }
 
 /* --------------------- one navigation bar, everywhere --------------------- */
@@ -1596,6 +1807,7 @@ var NAV = [
   {id:"setup",     label:"Setup"},
   {id:"rooms",     label:"Rooms"},
   {id:"patients",  label:"Patients"},
+  {id:"meds",      label:"Medications"},
   {id:"scenarios", label:"Scenarios"},
   {id:"colors",    label:"Colours"}
 ];
@@ -1639,8 +1851,11 @@ function toggle(label, on, fn, kind){
 }
 function backupBox(host, read, write, onDone){
   host.appendChild(el("div","sec","Backup"));
-  host.appendChild(el("div","empty","These live in this browser only. Copy this text somewhere " +
-    "safe, and paste it back here on another device to carry them over."));
+  host.appendChild(el("div","empty", FIREBASE_URL
+    ? "These are shared with every device through the lab database. This box is a plain-text " +
+      "backup \u2014 copy it somewhere safe before a big change."
+    : "No database is configured, so these live in this browser only. Copy this text somewhere " +
+      "safe, and paste it back here on another device to carry them over."));
   var ta = document.createElement("textarea");
   ta.value = JSON.stringify(read());
   ta.style.cssText = "width:100%;min-height:90px;background:#0b0f14;border:1px solid #1b2229;" +
@@ -1657,18 +1872,154 @@ function backupBox(host, read, write, onDone){
   host.appendChild(restore);
 }
 
+/* ========================== MEDICATION LIBRARY ========================== */
+function renderMeds(app){
+  function saveOne(m){
+    ensureLibrary();
+    var list = savedLibrary(), hit = -1;
+    for (var i=0;i<list.length;i++) if (list[i].id === m.id) hit = i;
+    if (hit >= 0) list[hit] = m; else list.push(m);
+    return saveLibrary(list);
+  }
+  function removeOne(id){
+    ensureLibrary();
+    saveLibrary(savedLibrary().filter(function(x){ return x.id !== id; }));
+  }
+
+  function drawList(){
+    app.innerHTML = "";
+    var w = el("div","ctl");
+    w.appendChild(navBar("meds"));
+    var head = el("div","ctlhead");
+    head.appendChild(el("h1","","Medications"));
+    var add = el("button","tab nav","New medication");
+    add.onclick = function(){ drawForm(null); };
+    head.appendChild(add);
+    w.appendChild(head);
+    w.appendChild(el("div","empty","The formulary the lab draws from. When you write a " +
+      "patient's orders you pick from this list, then set the time or make it PRN there. " +
+      "Dose is free text, so infusions, rates and sliding scales all fit."));
+
+    var lib = medLibrary(), groups = {};
+    lib.forEach(function(m){
+      var g = MED_CATS.indexOf(m.cat) >= 0 ? m.cat : "Other";
+      (groups[g] = groups[g] || []).push(m);
+    });
+    MED_CATS.concat(["Other"]).forEach(function(g){
+      if (!groups[g]) return;
+      w.appendChild(el("div","sec", g + "  \u00B7  " + groups[g].length));
+      var cg = el("div","cols");
+      groups[g].forEach(function(m){
+        var r = el("div","prow");
+        var pi = el("div","pi");
+        var nm = el("div","pn", m.n);
+        if (m.high) nm.appendChild(el("span","hi","HIGH ALERT"));
+        pi.appendChild(nm);
+        pi.appendChild(el("div","pd", (m.d || "no dose") + "  \u00B7  " + m.r));
+        r.appendChild(pi);
+        var b = el("button","mini","Edit");
+        b.onclick = function(){ drawForm(m); };
+        r.appendChild(b);
+        cg.appendChild(r);
+      });
+      w.appendChild(cg);
+    });
+
+    var restore = el("button","bigbtn","Restore any missing standard medications");
+    restore.style.marginTop = "14px";
+    restore.onclick = function(){
+      ensureLibrary();
+      var list = savedLibrary(), have = {}, added = 0;
+      list.forEach(function(x){ have[x.n + "|" + x.d + "|" + x.r] = true; });
+      seedLibrary().forEach(function(x){
+        if (!have[x.n + "|" + x.d + "|" + x.r]){ list.push(x); added++; }
+      });
+      if (!added){ restore.textContent = "Nothing missing"; return; }
+      saveLibrary(list); drawList();
+    };
+    w.appendChild(restore);
+
+    backupBox(w, medLibrary, function(list){
+      saveLibrary(list.slice(0,400).map(saneLibMed));
+    }, drawList);
+    app.appendChild(w);
+  }
+
+  function drawForm(existing){
+    var m = existing ? deep(existing)
+                     : saneLibMed({id:"lm" + Date.now(), n:"", d:"", r:ROUTES[0], cat:MED_CATS[0]});
+    app.innerHTML = "";
+    var w = el("div","ctl");
+    var head = el("div","ctlhead");
+    var back = el("button","tab nav","Cancel");
+    back.onclick = drawList;
+    head.appendChild(back);
+    head.appendChild(el("h1","", existing ? "Edit medication" : "New medication"));
+    w.appendChild(head);
+
+    w.appendChild(field("Name", m.n, function(v){ m.n = v; },
+                        {placeholder:"e.g. Furosemide, or Lactated Ringer's"}));
+    w.appendChild(field("Dose, rate or strength", m.d, function(v){ m.d = v; },
+                        {placeholder:"e.g. 40 mg, 125 mL/hr, 20 units in 1000 mL LR"}));
+
+    var two = el("div","row2");
+    var rf = el("div","fld");
+    rf.appendChild(el("label","","Route"));
+    var rs = document.createElement("select");
+    var routes = ROUTES.slice();
+    if (m.r && routes.indexOf(m.r) < 0) routes.unshift(m.r);
+    routes.forEach(function(x){
+      var o = document.createElement("option"); o.value = x; o.textContent = x;
+      if (x === m.r) o.selected = true; rs.appendChild(o);
+    });
+    rs.onchange = function(){ m.r = rs.value; };
+    rf.appendChild(rs); two.appendChild(rf);
+
+    var cf = el("div","fld");
+    cf.appendChild(el("label","","Group it under"));
+    var cs = document.createElement("select");
+    MED_CATS.forEach(function(x){
+      var o = document.createElement("option"); o.value = x; o.textContent = x;
+      if (x === m.cat) o.selected = true; cs.appendChild(o);
+    });
+    cs.onchange = function(){ m.cat = cs.value; };
+    cf.appendChild(cs); two.appendChild(cf);
+    w.appendChild(two);
+
+    w.appendChild(toggle("High alert \u2014 needs a second nurse check", !!m.high,
+                         function(on){ m.high = on; }));
+
+    var acts = el("div","acts");
+    acts.style.marginTop = "16px";
+    var save = el("button","b-give","Save medication");
+    save.onclick = function(){
+      if (!String(m.n).trim()){ save.textContent = "Give the medication a name"; return; }
+      if (!saveOne(saneLibMed(m))){ save.textContent = "Could not save on this device"; return; }
+      drawList();
+    };
+    acts.appendChild(save);
+    if (existing){
+      var del = el("button","b-hold","Delete");
+      del.onclick = function(){
+        if (del.textContent === "Delete"){ del.textContent = "Tap again to delete"; return; }
+        removeOne(m.id); drawList();
+      };
+      acts.appendChild(del);
+    }
+    w.appendChild(acts);
+    app.appendChild(w);
+  }
+
+  drawList();
+}
+
 /* ============================== SETUP PAGE ==============================
    One screen to set the lab up before a session: which rooms are in play,
    who is in each bed, and which modules that bed runs.
    ====================================================================== */
 function renderSetup(app){
-  function savedSetup(){
-    try { return JSON.parse(localStorage.getItem("vs-setup") || "{}") || {}; }
-    catch(e){ return {}; }
-  }
-  function stash(cfg){
-    try { localStorage.setItem("vs-setup", JSON.stringify(cfg)); } catch(e){}
-  }
+  function savedSetup(){ return (CONFIG && CONFIG.setup) || {}; }
+  function stash(cfg){ saveSection("setup", cfg); }
   var saved = savedSetup();
   var rooms = allRooms();
   var cfg = {};
@@ -1763,14 +2114,12 @@ function renderSetup(app){
         var pf = el("div","fld");
         pf.appendChild(el("label","","Patient"));
         var psel = document.createElement("select");
-        var mine = {};
-        customPatients().forEach(function(pt){ mine[pt.id] = true; });
         var groups = {};
         allPatients().forEach(function(pt){
-          var g = mine[pt.id] ? "Your patients" : (pt.course || "Other");
+          var g = pt.course || "Other";
           (groups[g] = groups[g] || []).push(pt);
         });
-        ["Your patients"].concat(COURSES).concat(["Other"]).forEach(function(g){
+        COURSES.concat(["Other"]).forEach(function(g){
           if (!groups[g]) return;
           var og = document.createElement("optgroup"); og.label = g;
           groups[g].forEach(function(pt){
@@ -2122,12 +2471,14 @@ function renderScenarios(app){
 /* ============================ PATIENT EDITOR ============================ */
 function renderPatients(app){
   function saveOne(pt){
+    ensureRoster();
     var list = customPatients(), hit = -1;
     for (var i=0;i<list.length;i++) if (list[i].id === pt.id) hit = i;
     if (hit >= 0) list[hit] = pt; else list.push(pt);
     return saveCustom(list);
   }
   function removeOne(id){
+    ensureRoster();
     saveCustom(customPatients().filter(function(x){ return x.id !== id; }));
   }
 
@@ -2143,7 +2494,7 @@ function renderPatients(app){
     head.appendChild(add);
     w.appendChild(head);
 
-    function row(pt, builtin){
+    function row(pt){
       var r = el("div","prow");
       var pi = el("div","pi");
       pi.appendChild(el("div","pn", pt.name));
@@ -2152,35 +2503,38 @@ function renderPatients(app){
         (pt.dx || "no diagnosis") + "  \u00B7  " + pt.meds.length +
         " med" + (pt.meds.length === 1 ? "" : "s")));
       r.appendChild(pi);
-      var b = el("button","mini", builtin ? "Copy" : "Edit");
-      b.onclick = builtin
-        ? function(){
-            var n = sanePatient(deep(pt));
-            n.id = "p" + Date.now(); n.name = pt.name + " (copy)"; n.mrn = newMrn();
-            saveOne(n); drawForm(n);
-          }
-        : function(){ drawForm(pt); };
+      var b = el("button","mini","Edit");
+      b.onclick = function(){ drawForm(pt); };
       r.appendChild(b);
       return r;
     }
 
-    var custom = customPatients();
-    w.appendChild(el("div","sec","Your patients"));
-    if (!custom.length)
-      w.appendChild(el("div","empty","None yet. Tap New patient to build one from scratch, " +
-        "or Copy a built-in patient below and edit the copy."));
-    var mineGrid = el("div","cols");
-    custom.forEach(function(pt){ mineGrid.appendChild(row(pt, false)); });
-    w.appendChild(mineGrid);
-
-    COURSES.forEach(function(course){
-      var inCourse = PATIENTS.filter(function(pt){ return pt.course === course; });
-      if (!inCourse.length) return;
-      w.appendChild(el("div","sec", course));
+    var roster = allPatients(), groups = {};
+    roster.forEach(function(pt){
+      var g = pt.course || "Other";
+      (groups[g] = groups[g] || []).push(pt);
+    });
+    if (!roster.length)
+      w.appendChild(el("div","empty","No patients. Tap New patient, or restore the built-in set below."));
+    COURSES.concat(["Other"]).forEach(function(g){
+      if (!groups[g]) return;
+      w.appendChild(el("div","sec", g));
       var cg = el("div","cols");
-      inCourse.forEach(function(pt){ cg.appendChild(row(pt, true)); });
+      groups[g].forEach(function(pt){ cg.appendChild(row(pt)); });
       w.appendChild(cg);
     });
+
+    var restore = el("button","bigbtn","Restore any missing built-in patients");
+    restore.style.marginTop = "14px";
+    restore.onclick = function(){
+      ensureRoster();
+      var list = customPatients(), have = {}, added = 0;
+      list.forEach(function(x){ have[x.id] = true; });
+      PATIENTS.forEach(function(x){ if (!have[x.id]){ list.push(sanePatient(x)); added++; } });
+      if (!added){ restore.textContent = "All built-in patients are already here"; return; }
+      saveCustom(list); drawList();
+    };
+    w.appendChild(restore);
 
     backupBox(w, customPatients, function(list){
       saveCustom(list.slice(0,60).map(sanePatient));
@@ -2287,7 +2641,45 @@ function renderPatients(app){
                              function(on){ m.trap = on; }));
         medGrid.appendChild(c);
       });
-      var addm = el("button","bigbtn","Add a medication");
+      /* Pull an order straight out of the formulary, then set its time below. */
+      var lf = el("div","fld");
+      lf.style.marginTop = "6px";
+      lf.appendChild(el("label","","Add from the medication library"));
+      var ls = document.createElement("select");
+      var ph = document.createElement("option");
+      ph.value = ""; ph.textContent = "Choose a medication\u2026";
+      ls.appendChild(ph);
+      var lib = medLibrary(), lgroups = {};
+      lib.forEach(function(x){
+        var g = MED_CATS.indexOf(x.cat) >= 0 ? x.cat : "Other";
+        (lgroups[g] = lgroups[g] || []).push(x);
+      });
+      MED_CATS.concat(["Other"]).forEach(function(g){
+        if (!lgroups[g]) return;
+        var og = document.createElement("optgroup"); og.label = g;
+        lgroups[g].forEach(function(x){
+          var o = document.createElement("option");
+          o.value = x.id;
+          o.textContent = x.n + (x.d ? "  \u00B7  " + x.d : "") + "  \u00B7  " + x.r;
+          og.appendChild(o);
+        });
+        ls.appendChild(og);
+      });
+      lf.appendChild(ls);
+      medBox.appendChild(lf);
+
+      var addLib = el("button","bigbtn","Add the chosen medication");
+      addLib.onclick = function(){
+        var chosen = null;
+        medLibrary().forEach(function(x){ if (x.id === ls.value) chosen = x; });
+        if (!chosen){ addLib.textContent = "Choose one from the list first"; return; }
+        pt.meds.push({id:"m" + Date.now() + pt.meds.length, n:chosen.n, d:chosen.d,
+                      r:chosen.r, at:"0800", prn:null, high:!!chosen.high, trap:false});
+        drawMeds();
+      };
+      medBox.appendChild(addLib);
+
+      var addm = el("button","bigbtn","Or add a blank one");
       addm.onclick = function(){
         pt.meds.push({id:"m" + Date.now() + pt.meds.length, n:"", d:"", r:ROUTES[0],
                       at:"0800", prn:null, high:false, trap:false});
@@ -2308,6 +2700,15 @@ function renderPatients(app){
     };
     acts.appendChild(save);
     if (existing){
+      var dup = el("button","b-hold","Duplicate");
+      dup.style.cssText += ";background:#141a21;border-color:#2b3744;color:#8fa0b3";
+      dup.onclick = function(){
+        var n = sanePatient(deep(pt));
+        n.id = "p" + Date.now(); n.name = pt.name + " (copy)"; n.mrn = newMrn();
+        if (!saveOne(n)){ dup.textContent = "Could not save"; return; }
+        drawForm(n);
+      };
+      acts.appendChild(dup);
       var del = el("button","b-hold","Delete");
       del.onclick = function(){
         if (del.textContent === "Delete"){ del.textContent = "Tap again to delete"; return; }
@@ -2331,6 +2732,7 @@ function route(){
   if (h.indexOf("scenarios") === 0) return renderScenarios(app);
   if (h.indexOf("rooms") === 0) return renderRooms(app);
   if (h.indexOf("setup") === 0) return renderSetup(app);
+  if (h.indexOf("meds") === 0) return renderMeds(app);
   if (h.indexOf("colors") === 0) return renderColors(app);
   var r = param("room");
   if (r && roomById(r)) return renderMonitor(app, r);
@@ -2338,7 +2740,14 @@ function route(){
   renderLaunch(app);
 }
 window.addEventListener("hashchange", function(){ location.reload(); });
-route();
+(function boot(){
+  var app = document.getElementById("app");
+  app.innerHTML = "";
+  var wait = el("div","ctl");
+  wait.appendChild(el("div","empty","Loading the lab\u2026"));
+  app.appendChild(wait);
+  loadConfig(function(){ route(); });
+})();
 </script>
 </body>
 </html>
